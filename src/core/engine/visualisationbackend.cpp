@@ -713,12 +713,13 @@ bool VisualisationBackend::fillSpectrumWindow(VisualisationSession::SpectrumWind
     out.startTimeMs = window.startTimeMs;
     out.magnitudes.resize(static_cast<size_t>(it->second.binCount()));
 
-    std::ranges::fill(out.magnitudes, 0.0);
+    std::ranges::fill(out.magnitudes, 0.0F);
 
-    std::vector<float> magnitudes;
-    magnitudes.resize(out.magnitudes.size(), 0.0);
+    auto& magnitudes = m_magnitudeScratch;
+    auto& fftInput   = m_fftInputScratch;
+    magnitudes.resize(out.magnitudes.size());
+    fftInput.resize(static_cast<size_t>(window.frameCount));
 
-    std::vector<float> fftInput(static_cast<size_t>(window.frameCount), 0.0);
     const auto samples     = window.interleavedSamples();
     const int channelCount = window.format.channelCount();
 
@@ -726,24 +727,38 @@ bool VisualisationBackend::fillSpectrumWindow(VisualisationSession::SpectrumWind
     const bool applyWindow          = window.frameCount > 2 && windowFunction != SpectrumWindowFunction::None;
 
     float magnitudeScale{1.0F};
-    std::vector<float> windowGains;
+    std::span<const float> windowGains;
 
     if(applyWindow) {
-        windowGains.resize(static_cast<size_t>(window.frameCount), 1.0F);
+        const WindowCacheKey key{window.frameCount, windowFunction};
+        auto cached = m_windowCache.find(key);
+        if(cached == m_windowCache.end()) {
+            WindowCacheEntry entry;
+            entry.gains.resize(fftInput.size());
 
-        float gainSum{0.0F};
-        const auto denom = static_cast<float>(window.frameCount - 1);
+            float gainSum{0.0F};
+            const auto denom = static_cast<float>(window.frameCount - 1);
 
-        for(int frameIndex{0}; frameIndex < window.frameCount; ++frameIndex) {
-            const float phase = (static_cast<float>(frameIndex) * 2.0F * std::numbers::pi_v<float>) / denom;
-            const float gain  = spectrumWindowGain(windowFunction, phase);
-            windowGains[static_cast<size_t>(frameIndex)] = gain;
-            gainSum += gain;
+            for(size_t frameIndex{0}; frameIndex < entry.gains.size(); ++frameIndex) {
+                const float phase = (static_cast<float>(frameIndex) * 2.0F * std::numbers::pi_v<float>) / denom;
+                const float gain  = spectrumWindowGain(windowFunction, phase);
+                entry.gains[frameIndex] = gain;
+                gainSum += gain;
+            }
+
+            if(gainSum > 0.0F) {
+                entry.magnitudeScale = static_cast<float>(window.frameCount) / gainSum;
+            }
+
+            // FFT sizes can vary as a playback window fills; bound the retained coefficients.
+            constexpr size_t MaxCachedWindows{8};
+            if(m_windowCache.size() >= MaxCachedWindows) {
+                m_windowCache.clear();
+            }
+            cached = m_windowCache.emplace(key, std::move(entry)).first;
         }
-
-        if(gainSum > 0.0F) {
-            magnitudeScale = static_cast<float>(window.frameCount) / gainSum;
-        }
+        windowGains    = cached->second.gains;
+        magnitudeScale = cached->second.magnitudeScale;
     }
 
     for(int channel{0}; channel < transformChannelCount; ++channel) {

@@ -140,6 +140,38 @@ TEST(VisualisationBackendTest, CompensatesWindowGainForSpectrumMagnitude)
     }
 }
 
+TEST(VisualisationBackendTest, ReusesSpectrumBuffersAcrossWindowSizesAndFunctions)
+{
+    using WindowFunction = Fooyin::VisualisationSession::SpectrumWindowFunction;
+    const auto frame = makeStereoSineFrame(1024, 1024, 7, 11, 0);
+
+    Fooyin::VisualisationBackend backend;
+    backend.requestBacklog(backend.registerSession(), 1000);
+    backend.appendFrame(frame);
+
+    Fooyin::VisualisationSession::SpectrumWindow spectrum;
+    const std::pair<int, WindowFunction> requests[] = {
+        {1024, WindowFunction::Hann},
+        {1024, WindowFunction::BlackmanHarris},
+        {512, WindowFunction::Hann},
+        {512, WindowFunction::None},
+        {1024, WindowFunction::Hann},
+        {512, WindowFunction::Hann},
+    };
+
+    for(const auto& [fftSize, windowFunction] : requests) {
+        Fooyin::VisualisationBackend reference;
+        reference.requestBacklog(reference.registerSession(), 1000);
+        reference.appendFrame(frame);
+
+        Fooyin::VisualisationSession::SpectrumWindow expected;
+        ASSERT_TRUE(reference.getSpectrumWindow(expected, 500, fftSize, {}, windowFunction));
+        ASSERT_TRUE(backend.getSpectrumWindow(spectrum, 500, fftSize, {}, windowFunction));
+        EXPECT_EQ(spectrum.fftSize, fftSize);
+        EXPECT_EQ(spectrum.magnitudes, expected.magnitudes);
+    }
+}
+
 TEST(VisualisationBackendTest, DurationSpectrumKeepsSimilarTimeWindowAcrossSampleRates)
 {
     static constexpr uint64_t durationMs = 186;

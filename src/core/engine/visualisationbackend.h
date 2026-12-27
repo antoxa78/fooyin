@@ -103,6 +103,12 @@ private:
         [[nodiscard]] size_t operator()(const WindowCacheKey& key) const;
     };
 
+    struct WindowCacheEntry
+    {
+        std::vector<float> gains;
+        float magnitudeScale{1.0F};
+    };
+
     [[nodiscard]] static uint64_t msToFrames(uint64_t ms, int sampleRate);
     [[nodiscard]] int spectrumFramesForDuration(uint64_t durationMs) const;
     [[nodiscard]] bool resolveWindow(WindowRange& out, uint64_t timeMs, int requestedFrameCount, int minimumFrameCount,
@@ -165,7 +171,7 @@ private:
 
     mutable std::mutex m_fftMutex;
     mutable std::unordered_map<int, Dsp::RealFft> m_fftCache;
-    mutable std::unordered_map<WindowCacheKey, std::vector<float>, WindowCacheKeyHash> m_windowCache;
+    mutable std::unordered_map<WindowCacheKey, WindowCacheEntry, WindowCacheKeyHash> m_windowCache;
     mutable std::vector<float> m_fftInputScratch;
     mutable std::vector<float> m_magnitudeScratch;
 };
