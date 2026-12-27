@@ -28,6 +28,7 @@
 
 #include <QEvent>
 #include <QLabel>
+#include <QPalette>
 #include <QPushButton>
 #include <QStyle>
 
@@ -39,6 +40,9 @@ LibrarySetupPrompt::LibrarySetupPrompt(LibraryManager* libraryManager, SettingsM
     , m_button{new QPushButton(tr("Library settings…"), this)}
     , m_librarySource{true}
 {
+    setAutoFillBackground(true);
+    setBackgroundRole(QPalette::Base);
+
     m_label->setAlignment(Qt::AlignCenter);
     m_label->setWordWrap(true);
 
