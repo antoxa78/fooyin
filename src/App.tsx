@@ -1,8 +1,17 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import PlayControls from "./components/PlayControls";
 import VuMeter from "./components/VuMeter";
+import MenuBar from "./components/MenuBar";
 
-const playlist = [
+interface Track {
+  title: string;
+  artist: string;
+  duration: number;
+  fileUrl?: string;
+  fileName?: string;
+}
+
+const defaultPlaylist: Track[] = [
   { title: "Midnight Groove", artist: "The Analog Collective", duration: 245 },
   { title: "Electric Dreams", artist: "Synthwave Riders", duration: 198 },
   { title: "Velvet Thunder", artist: "Bass Horizon", duration: 312 },
@@ -11,14 +20,43 @@ const playlist = [
   { title: "Ocean Drift", artist: "Chill Mechanics", duration: 290 },
 ];
 
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return bytes + " B";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+  return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+}
+
+function getTrackNameFromFile(fileName: string): { title: string; artist: string } {
+  // Remove extension
+  const name = fileName.replace(/\.[^/.]+$/, "");
+  // Try to split by " - " for "Artist - Title" format
+  const parts = name.split(" - ");
+  if (parts.length >= 2) {
+    return { artist: parts[0].trim(), title: parts.slice(1).join(" - ").trim() };
+  }
+  return { title: name, artist: "Unknown Artist" };
+}
+
 export default function App() {
   const [isPlaying, setIsPlaying] = useState(false);
+  const [playlist, setPlaylist] = useState<Track[]>(defaultPlaylist);
   const [currentTrackIndex, setCurrentTrackIndex] = useState(0);
   const [volume, setVolume] = useState(0.75);
   const [currentTime, setCurrentTime] = useState(0);
+  const [notification, setNotification] = useState<string | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  const currentTrack = playlist[currentTrackIndex];
+  const currentTrack = playlist[currentTrackIndex] || playlist[0];
+
+  const showNotification = useCallback((msg: string) => {
+    setNotification(msg);
+    setTimeout(() => setNotification(null), 3000);
+  }, []);
+
+  const handleNext = useCallback(() => {
+    setCurrentTrackIndex((prev) => (prev + 1) % playlist.length);
+    setCurrentTime(0);
+  }, [playlist.length]);
 
   useEffect(() => {
     if (isPlaying) {
@@ -42,7 +80,7 @@ export default function App() {
         clearInterval(intervalRef.current);
       }
     };
-  }, [isPlaying, currentTrackIndex]);
+  }, [isPlaying, currentTrackIndex, currentTrack.duration, handleNext]);
 
   const handlePlayPause = () => {
     setIsPlaying(!isPlaying);
@@ -57,18 +95,106 @@ export default function App() {
     }
   };
 
-  const handleNext = () => {
-    setCurrentTrackIndex((prev) => (prev + 1) % playlist.length);
-    setCurrentTime(0);
+  const loadAudioDuration = (file: File): Promise<number> => {
+    return new Promise((resolve) => {
+      const audio = new Audio();
+      const url = URL.createObjectURL(file);
+      audio.src = url;
+      audio.addEventListener("loadedmetadata", () => {
+        resolve(audio.duration || 0);
+        URL.revokeObjectURL(url);
+      });
+      audio.addEventListener("error", () => {
+        resolve(0);
+        URL.revokeObjectURL(url);
+      });
+    });
+  };
+
+  const handleOpenFiles = async (files: File[]) => {
+    const audioFiles = files.filter((f) =>
+      f.type.startsWith("audio/") ||
+      /\.(mp3|flac|wav|ogg|m4a|aac|wma|opus|ape|wv)$/i.test(f.name)
+    );
+
+    if (audioFiles.length === 0) {
+      showNotification("No supported audio files found");
+      return;
+    }
+
+    const newTracks: Track[] = [];
+    for (const file of audioFiles) {
+      const { title, artist } = getTrackNameFromFile(file.name);
+      const duration = await loadAudioDuration(file);
+      const fileUrl = URL.createObjectURL(file);
+      newTracks.push({
+        title,
+        artist,
+        duration: duration || 180,
+        fileUrl,
+        fileName: file.name,
+      });
+    }
+
+    setPlaylist((prev) => [...prev, ...newTracks]);
+    showNotification(`Added ${newTracks.length} file${newTracks.length > 1 ? "s" : ""} to playlist`);
+  };
+
+  const handleOpenFolder = async (files: File[]) => {
+    const audioFiles = files.filter((f) =>
+      f.type.startsWith("audio/") ||
+      /\.(mp3|flac|wav|ogg|m4a|aac|wma|opus|ape|wv)$/i.test(f.name)
+    );
+
+    if (audioFiles.length === 0) {
+      showNotification("No supported audio files found in folder");
+      return;
+    }
+
+    // Group by folder
+    const folderNames = new Set<string>();
+    audioFiles.forEach((f) => {
+      const path = (f as any).webkitRelativePath || f.name;
+      const folder = path.split("/")[0];
+      if (folder) folderNames.add(folder);
+    });
+
+    const newTracks: Track[] = [];
+    for (const file of audioFiles) {
+      const { title, artist } = getTrackNameFromFile(file.name);
+      const duration = await loadAudioDuration(file);
+      const fileUrl = URL.createObjectURL(file);
+      newTracks.push({
+        title,
+        artist,
+        duration: duration || 180,
+        fileUrl,
+        fileName: file.name,
+      });
+    }
+
+    setPlaylist((prev) => [...prev, ...newTracks]);
+    const folderName = Array.from(folderNames)[0] || "folder";
+    showNotification(`Added ${newTracks.length} file${newTracks.length > 1 ? "s" : ""} from "${folderName}"`);
   };
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-gray-900 via-gray-900 to-black flex items-center justify-center p-4">
       <div className="w-full max-w-md">
         {/* Player container */}
-        <div className="bg-gradient-to-b from-gray-800/80 to-gray-900/90 backdrop-blur-xl rounded-2xl border border-gray-700/50 shadow-2xl shadow-black/50 overflow-hidden">
+        <div className="relative bg-gradient-to-b from-gray-800/80 to-gray-900/90 backdrop-blur-xl rounded-2xl border border-gray-700/50 shadow-2xl shadow-black/50 overflow-hidden">
+          {/* Menu Bar */}
+          <MenuBar onOpenFiles={handleOpenFiles} onOpenFolder={handleOpenFolder} />
+
+          {/* Notification toast */}
+          {notification && (
+            <div className="absolute top-12 left-1/2 -translate-x-1/2 z-50 bg-gray-800 border border-green-500/30 text-green-400 text-xs px-4 py-2 rounded-lg shadow-lg animate-pulse">
+              {notification}
+            </div>
+          )}
+
           {/* Header */}
-          <div className="px-5 pt-5 pb-3">
+          <div className="px-5 pt-4 pb-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-green-400 to-emerald-600 flex items-center justify-center">
@@ -139,15 +265,18 @@ export default function App() {
 
           {/* Playlist preview */}
           <div className="border-t border-gray-700/30 px-5 py-3">
-            <div className="text-[10px] text-gray-500 uppercase tracking-wider mb-2">Up Next</div>
-            <div className="space-y-1">
+            <div className="flex items-center justify-between mb-2">
+              <div className="text-[10px] text-gray-500 uppercase tracking-wider">Up Next</div>
+              <div className="text-[10px] text-gray-600 font-mono">{playlist.length} tracks</div>
+            </div>
+            <div className="space-y-1 max-h-[120px] overflow-y-auto scrollbar-thin">
               {playlist
                 .slice(currentTrackIndex + 1, currentTrackIndex + 4)
                 .concat(playlist.slice(0, Math.max(0, 3 - (playlist.length - currentTrackIndex - 1))))
                 .slice(0, 3)
                 .map((track, idx) => (
                   <div
-                    key={idx}
+                    key={`${track.title}-${idx}`}
                     className="flex items-center justify-between py-1 px-2 rounded hover:bg-gray-800/50 transition-colors cursor-pointer"
                   >
                     <div className="flex items-center gap-2 min-w-0">
