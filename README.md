@@ -32,6 +32,19 @@ fooyin is a customisable desktop music player. It combines flexible playback, li
 
 It's built around extensibility and supports plugins for widgets, decoders, tag readers, DSPs, and integrations, and includes FooScript for advanced display formatting, queries, autoplaylists, and widget behaviour.
 
+## Changes in this fork
+
+This repository is a modified fork of upstream [fooyin/fooyin](https://github.com/fooyin/fooyin), maintained by [antoxa78](https://github.com/antoxa78). It adds the following changes on top of upstream fooyin:
+
+- **Separate player visualisation:** Player Controls and the main visualisation are independent, resizable widgets with visible resize dividers. The visualisation supports Spectrum, 2 VU meters, and Off modes, saves the selected mode in the layout, and suspends spectrum analysis while hidden, minimized, or switched off.
+- **Spectrum analysis performance:** FFT input and magnitude buffers and window coefficients are reused instead of being reallocated for every spectrum request.
+- **Standalone visualiser windows:** VU meter and spectrum analyzer windows are resizable, and the spectrum analyzer includes a mode with level hold.
+- **Layout updates:** Added a built-in Minimal layout, kept playlist tabs visible in Minimal, and fixed the library setup prompt background in Simple.
+- **File menu actions:** Added File → Open files… and Open folder…, with matching `openfiles` and `openfolders` script commands.
+- **Linux release package:** The Ubuntu 26.04 / Linux Mint 27 amd64 package includes the full Linux plugin set (including Radio Browser and Lyrics) and declares the runtime dependencies needed to launch and use it.
+
+The [v0.17.0d release](https://github.com/antoxa78/fooyin/releases/tag/v0.17.0d) provides the matching source and Debian package. See [CHANGELOG.md](CHANGELOG.md) for release notes.
+
 <table>
   <tr>
     <td><img src="https://fooyin.org/assets/images/simple.webp" alt="Simple layout"></td>
