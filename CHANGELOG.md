@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.17.0d] (2026-12-27)
+
+- Separate Player Controls and the main visualisation with visible resize dividers.
+- Add **Off** to the main visualisation menu and save the selected mode with the layout.
+- Suspend main visualisation analysis when the window is minimized or the visualisation is off.
+- Reduce spectrum processing overhead by reusing FFT buffers and window coefficients.
+- Add resizable standalone VU and spectrum windows, including a spectrum mode with level hold.
+- Keep playlist tabs visible in Minimal and fix the library setup prompt in Simple.
+- Include the full Linux plugin set in the Debian package, including Radio Browser and Lyrics.
+
+## [0.17.0c]
+
+### New Features
+
+- Add a compact horizontal spectrum analyzer and VU meter mode to Player Controls
+- Add **Open files…** and **Open folder…** actions to the File menu
+- Add a **Minimal** built-in layout without the Library Tree and Artwork Panel
+
 ## Unreleased
 
 ### New Features
