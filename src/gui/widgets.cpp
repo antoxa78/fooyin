@@ -29,6 +29,7 @@
 #include "controls/mainmenubutton.h"
 #include "controls/outputselector.h"
 #include "controls/playercontrol.h"
+#include "controls/playervisualiser.h"
 #include "controls/playlistcontrol.h"
 #include "controls/ratingcontrol.h"
 #include "controls/replaygainmodeselector.h"
@@ -333,6 +334,11 @@ void Widgets::registerWidgets()
         tr("Player Controls"), {.supportsToolbar = true, .toolbarAreas = Qt::AllToolBarAreas});
     provider->setSubMenus(u"PlayerControls"_s, {tr("Controls")});
     provider->setAppearanceComponents(u"PlayerControls"_s, Component::ToolButton);
+
+    provider->registerWidget(
+        u"PlayerVisualiser"_s, [this] { return new PlayerVisualiser(m_core->engine(), m_window); },
+        tr("Visualisation"), {.supportsToolbar = true, .toolbarAreas = Qt::AllToolBarAreas});
+    provider->setSubMenus(u"PlayerVisualiser"_s, {tr("Controls")});
 
     provider->registerWidget(u"PlaylistControls"_s,
                              [this] { return new PlaylistControl(m_core->playerController(), m_settings, m_window); },

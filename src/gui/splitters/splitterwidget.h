@@ -63,6 +63,7 @@ public:
     void restoreEditingState(const QJsonObject& state) override;
 
     void expandSingleWidget();
+    void updateHandleVisibility();
 
     [[nodiscard]] bool isWidgetLocked(int index) const;
     [[nodiscard]] bool canLockWidget(int index) const;

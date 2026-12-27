@@ -168,6 +168,8 @@ set(SOURCES
     controls/outputselector.h
     controls/playercontrol.cpp
     controls/playercontrol.h
+    controls/playervisualiser.cpp
+    controls/playervisualiser.h
     controls/playlistcontrol.cpp
     controls/playlistcontrol.h
     controls/ratingcontrol.cpp

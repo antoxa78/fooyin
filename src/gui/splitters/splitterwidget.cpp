@@ -23,6 +23,8 @@
 #include "internalguisettings.h"
 #include "widgets/dummy.h"
 
+#include "controls/playervisualiser.h"
+
 #include <gui/guisettings.h>
 #include <gui/widgetprovider.h>
 #include <utils/enum.h>
@@ -33,7 +35,9 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QMenu>
+#include <QPainter>
 #include <QSplitter>
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
@@ -50,6 +54,7 @@ public:
     void showHandle(bool show);
     void setHandleLocked(bool locked);
     void setHandleSize(int size);
+    void setPlainSeparator(bool plain);
 
     [[nodiscard]] QSize sizeHint() const override;
 
@@ -58,6 +63,7 @@ protected:
 
 private:
     bool m_showHandle{true};
+    bool m_plainSeparator{false};
     int m_customSize{-1};
 };
 
@@ -78,6 +84,14 @@ void SplitterHandle::setHandleSize(int size)
     updateGeometry();
 }
 
+void SplitterHandle::setPlainSeparator(bool plain)
+{
+    if(std::exchange(m_plainSeparator, plain) == plain) {
+        return;
+    }
+    update();
+}
+
 QSize SplitterHandle::sizeHint() const
 {
     QSize size = FySplitterHandle::sizeHint();
@@ -96,6 +110,22 @@ QSize SplitterHandle::sizeHint() const
 
 void SplitterHandle::paintEvent(QPaintEvent* event)
 {
+    if(m_plainSeparator) {
+        QPainter painter{this};
+        QColor colour = palette().color(QPalette::Mid);
+        colour.setAlpha(isEnabled() ? 130 : 60);
+        painter.setPen(QPen{colour, 1.0});
+        if(orientation() == Qt::Horizontal) {
+            const int x = width() / 2;
+            painter.drawLine(x, 4, x, height() - 5);
+        }
+        else {
+            const int y = height() / 2;
+            painter.drawLine(4, y, width() - 5, y);
+        }
+        return;
+    }
+
     if(m_showHandle) {
         FySplitterHandle::paintEvent(event);
     }
@@ -119,22 +149,27 @@ public:
 
     void setCustomHandleSize(int size);
     void clearCustomHandleSize();
+    void setForceShowHandles(bool enabled);
 
 protected:
     FySplitterHandle* createHandle() override
     {
         auto* handle = new SplitterHandle(orientation(), this);
 
-        handle->showHandle(m_settings->value<Settings::Gui::ShowSplitterHandles>());
+        handle->showHandle(m_forceShowHandles || m_settings->value<Settings::Gui::ShowSplitterHandles>());
+        handle->setPlainSeparator(m_forceShowHandles);
         handle->setHandleLocked(m_settings->value<Settings::Gui::LockSplitterHandles>());
         handle->setHandleSize(effectiveHandleSize());
 
-        m_settings->subscribe<Settings::Gui::ShowSplitterHandles>(handle, &SplitterHandle::showHandle);
+        m_settings->subscribe<Settings::Gui::ShowSplitterHandles>(handle, [this, handle](bool show) {
+            handle->showHandle(show || m_forceShowHandles);
+        });
         m_settings->subscribe<Settings::Gui::LockSplitterHandles>(handle, &SplitterHandle::setHandleLocked);
         m_settings->subscribe<Settings::Gui::SplitterHandleSize>(
             handle, [this, handle] { handle->setHandleSize(effectiveHandleSize()); });
         m_settings->subscribe<Settings::Gui::LayoutEditing>(handle, [this, handle](const bool enabled) {
-            handle->showHandle(enabled || m_settings->value<Settings::Gui::ShowSplitterHandles>());
+            handle->showHandle(enabled || m_forceShowHandles
+                               || m_settings->value<Settings::Gui::ShowSplitterHandles>());
             handle->setHandleLocked(!enabled && m_settings->value<Settings::Gui::LockSplitterHandles>());
         });
 
@@ -147,6 +182,7 @@ private:
 
     SettingsManager* m_settings;
     int m_customHandleSize{-1};
+    bool m_forceShowHandles{false};
 };
 
 void Splitter::setCustomHandleSize(int size)
@@ -171,6 +207,24 @@ void Splitter::updateHandleSizes()
     for(int i{1}; i < count(); ++i) {
         if(auto* splitterHandle = qobject_cast<SplitterHandle*>(handle(i))) {
             splitterHandle->setHandleSize(effectiveHandleSize());
+        }
+    }
+}
+
+void Splitter::setForceShowHandles(bool enabled)
+{
+    if(m_forceShowHandles == enabled) {
+        return;
+    }
+
+    m_forceShowHandles = enabled;
+    const bool show    = enabled || m_settings->value<Settings::Gui::ShowSplitterHandles>()
+                      || m_settings->value<Settings::Gui::LayoutEditing>();
+
+    for(int i{1}; i < count(); ++i) {
+        if(auto* splitterHandle = qobject_cast<SplitterHandle*>(handle(i))) {
+            splitterHandle->showHandle(show);
+            splitterHandle->setPlainSeparator(enabled);
         }
     }
 }
@@ -307,6 +361,14 @@ void SplitterWidget::insertWidget(int index, FyWidget* widget)
     }
     m_widgets.insert(m_widgets.begin() + index, widget);
     m_splitter->insertWidget(index, widget);
+    updateHandleVisibility();
+}
+
+void SplitterWidget::updateHandleVisibility()
+{
+    const bool hasVisualiser = std::ranges::any_of(
+        m_widgets, [](const FyWidget* widget) { return widget && qobject_cast<const PlayerVisualiser*>(widget); });
+    m_splitter->setForceShowHandles(hasVisualiser);
 }
 
 void SplitterWidget::removeWidget(int index)
@@ -324,6 +386,7 @@ void SplitterWidget::removeWidget(int index)
     else {
         WidgetContainer::removeWidget(index);
     }
+    updateHandleVisibility();
 }
 
 void SplitterWidget::moveWidget(int index, int newIndex)
@@ -343,6 +406,7 @@ FyWidget* SplitterWidget::takeWidget(int index)
     m_widgets.erase(m_widgets.begin() + index);
     widget->hide();
     widget->setParent(nullptr);
+    updateHandleVisibility();
     return widget;
 }
 
@@ -496,6 +560,8 @@ void SplitterWidget::loadLayoutData(const QJsonObject& layout)
     if(layout.contains("State"_L1)) {
         restoreState(QByteArray::fromBase64(layout.value("State"_L1).toString().toUtf8()));
     }
+
+    updateHandleVisibility();
 }
 
 void SplitterWidget::finalise()
@@ -517,6 +583,7 @@ FyWidget* SplitterWidget::exchangeWidgetImpl(int index, FyWidget* newWidget)
     auto* previous = qobject_cast<FyWidget*>(m_splitter->replaceWidget(index, newWidget));
     if(previous) {
         m_widgets[index] = newWidget;
+        updateHandleVisibility();
     }
     return previous;
 }

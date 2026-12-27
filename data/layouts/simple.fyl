@@ -12,16 +12,13 @@
                 "Widgets": [
                     {
                         "SplitterHorizontal": {
-                            "Locked": [
-                                true,
-                                false,
-                                false,
-                                false
-                            ],
-                            "State": "AAAA/wAAAAEAAAAEAAAAggAABqEAAAA+AAAAHAD/////AQAAAAEA",
+                            "State": "AAAA/wAAAAEAAAAFAAAAeAAAAHQAAAY3AAAAPgAAABwA/////wEAAAABAA==",
                             "Widgets": [
                                 {
                                     "PlayerControls": {}
+                                },
+                                {
+                                    "PlayerVisualiser": {}
                                 },
                                 {
                                     "SeekBar": {}
