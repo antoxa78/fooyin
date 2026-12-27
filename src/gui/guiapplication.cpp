@@ -2649,7 +2649,7 @@ void GuiApplication::openFilesDialog()
 void GuiApplication::openFolderDialog()
 {
     const QUrl dir = QFileDialog::getExistingDirectoryUrl(m_mainWindow.get(), tr("Open Folder"),
-                                                         lastFileDialogDirectory(), QFileDialog::DontResolveSymlinks);
+                                                          lastFileDialogDirectory(), QFileDialog::DontResolveSymlinks);
 
     if(dir.isEmpty()) {
         return;

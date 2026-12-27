@@ -30,9 +30,9 @@
 #include <QJsonObject>
 #include <QLinearGradient>
 #include <QMenu>
+#include <QPaintEvent>
 #include <QPainter>
 #include <QPainterPath>
-#include <QPaintEvent>
 #include <QPalette>
 #include <QPen>
 #include <QResizeEvent>
@@ -45,12 +45,12 @@ using namespace Qt::StringLiterals;
 
 namespace Fooyin {
 namespace {
-constexpr int VisualiserHeight      = 22;
-constexpr int SeparatorPadding      = 4;
-constexpr int MinVisualiserWidth    = 48;
+constexpr int VisualiserHeight       = 22;
+constexpr int SeparatorPadding       = 4;
+constexpr int MinVisualiserWidth     = 48;
 constexpr int DefaultVisualiserWidth = 112;
-constexpr int MaxVisualiserWidth    = 660;
-constexpr int UpdateIntervalMs      = 33;
+constexpr int MaxVisualiserWidth     = 660;
+constexpr int UpdateIntervalMs       = 33;
 
 constexpr int SpectrumFftSize   = 4096;
 constexpr double MinFrequencyHz = 50.0;
@@ -71,10 +71,9 @@ constexpr float VuFalloffDbPerSecond       = 24.0F;
 QColor mixColours(const QColor& from, const QColor& to, qreal amount)
 {
     const qreal t = std::clamp(amount, 0.0, 1.0);
-    return QColor::fromRgbF(from.redF() + ((to.redF() - from.redF()) * t),
-                            from.greenF() + ((to.greenF() - from.greenF()) * t),
-                            from.blueF() + ((to.blueF() - from.blueF()) * t),
-                            from.alphaF() + ((to.alphaF() - from.alphaF()) * t));
+    return QColor::fromRgbF(
+        from.redF() + ((to.redF() - from.redF()) * t), from.greenF() + ((to.greenF() - from.greenF()) * t),
+        from.blueF() + ((to.blueF() - from.blueF()) * t), from.alphaF() + ((to.alphaF() - from.alphaF()) * t));
 }
 
 float linearToScale(float linear)
@@ -223,9 +222,8 @@ void PlayerVisualiser::ensureSpectrumSize()
     }
 
     const int availableWidth = std::max(1, width() - (SeparatorPadding * 2) - (SpectrumPadding * 2));
-    const auto bandCount
-        = static_cast<size_t>(std::clamp((availableWidth + SpectrumBarGap) / (SpectrumBarWidth + SpectrumBarGap),
-                                         SpectrumMinBands, SpectrumMaxBands));
+    const auto bandCount     = static_cast<size_t>(std::clamp(
+        (availableWidth + SpectrumBarGap) / (SpectrumBarWidth + SpectrumBarGap), SpectrumMinBands, SpectrumMaxBands));
     if(m_spectrumLevels.size() != bandCount) {
         m_spectrumLevels.assign(bandCount, 0.0F);
         m_spectrumTargets.assign(bandCount, 0.0F);
@@ -274,7 +272,7 @@ void PlayerVisualiser::paintEvent(QPaintEvent* /*event*/)
 {
     QPainter painter{this};
 
-    const QRectF box = visualiserRect();
+    const QRectF box       = visualiserRect();
     const QRectF outerRect = box.adjusted(0.5, 0.5, -0.5, -0.5);
 
     painter.setRenderHint(QPainter::Antialiasing, true);
@@ -392,8 +390,7 @@ void PlayerVisualiser::updateSpectrumTargets()
     const int bandCount         = static_cast<int>(m_spectrumTargets.size());
 
     for(int band{0}; band < bandCount; ++band) {
-        const double lowFrequency
-            = MinFrequencyHz * std::pow(frequencyRatio, static_cast<double>(band) / bandCount);
+        const double lowFrequency = MinFrequencyHz * std::pow(frequencyRatio, static_cast<double>(band) / bandCount);
         const double highFrequency
             = MinFrequencyHz * std::pow(frequencyRatio, static_cast<double>(band + 1) / bandCount);
 
@@ -435,15 +432,15 @@ void PlayerVisualiser::handleLevelFrame(const LevelFrame& frame)
 
 void PlayerVisualiser::paintSpectrum(QPainter& painter, const QRectF& box) const
 {
-    const int bandCount      = static_cast<int>(m_spectrumLevels.size());
+    const int bandCount = static_cast<int>(m_spectrumLevels.size());
     if(bandCount <= 0) {
         return;
     }
 
-    const int innerLeft   = static_cast<int>(box.left()) + SpectrumPadding;
-    const int innerTop    = static_cast<int>(box.top()) + SpectrumPadding;
-    const int innerWidth  = static_cast<int>(box.width()) - (SpectrumPadding * 2);
-    const int innerHeight = VisualiserHeight - (SpectrumPadding * 2);
+    const int innerLeft      = static_cast<int>(box.left()) + SpectrumPadding;
+    const int innerTop       = static_cast<int>(box.top()) + SpectrumPadding;
+    const int innerWidth     = static_cast<int>(box.width()) - (SpectrumPadding * 2);
+    const int innerHeight    = VisualiserHeight - (SpectrumPadding * 2);
     const int totalBarsWidth = (bandCount * SpectrumBarWidth) + ((bandCount - 1) * SpectrumBarGap);
     const int xOffset        = innerLeft + ((innerWidth - totalBarsWidth) / 2);
     const int bottom         = innerTop + innerHeight;
@@ -501,8 +498,7 @@ void PlayerVisualiser::paintVuMeters(QPainter& painter, const QRectF& box) const
     gradient.setColorAt(1.0, QColor{222, 71, 60});
 
     for(int channel{0}; channel < VuBarCount; ++channel) {
-        const qreal y
-            = static_cast<qreal>(innerTop + (channel * (barHeight + BarGap)));
+        const qreal y = static_cast<qreal>(innerTop + (channel * (barHeight + BarGap)));
         const QRectF track{static_cast<qreal>(innerLeft), y, barWidth, static_cast<qreal>(barHeight)};
 
         painter.save();

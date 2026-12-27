@@ -161,9 +161,8 @@ protected:
         handle->setHandleLocked(m_settings->value<Settings::Gui::LockSplitterHandles>());
         handle->setHandleSize(effectiveHandleSize());
 
-        m_settings->subscribe<Settings::Gui::ShowSplitterHandles>(handle, [this, handle](bool show) {
-            handle->showHandle(show || m_forceShowHandles);
-        });
+        m_settings->subscribe<Settings::Gui::ShowSplitterHandles>(
+            handle, [this, handle](bool show) { handle->showHandle(show || m_forceShowHandles); });
         m_settings->subscribe<Settings::Gui::LockSplitterHandles>(handle, &SplitterHandle::setHandleLocked);
         m_settings->subscribe<Settings::Gui::SplitterHandleSize>(
             handle, [this, handle] { handle->setHandleSize(effectiveHandleSize()); });

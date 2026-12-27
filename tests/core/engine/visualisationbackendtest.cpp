@@ -143,7 +143,7 @@ TEST(VisualisationBackendTest, CompensatesWindowGainForSpectrumMagnitude)
 TEST(VisualisationBackendTest, ReusesSpectrumBuffersAcrossWindowSizesAndFunctions)
 {
     using WindowFunction = Fooyin::VisualisationSession::SpectrumWindowFunction;
-    const auto frame = makeStereoSineFrame(1024, 1024, 7, 11, 0);
+    const auto frame     = makeStereoSineFrame(1024, 1024, 7, 11, 0);
 
     Fooyin::VisualisationBackend backend;
     backend.requestBacklog(backend.registerSession(), 1000);
@@ -151,12 +151,8 @@ TEST(VisualisationBackendTest, ReusesSpectrumBuffersAcrossWindowSizesAndFunction
 
     Fooyin::VisualisationSession::SpectrumWindow spectrum;
     const std::pair<int, WindowFunction> requests[] = {
-        {1024, WindowFunction::Hann},
-        {1024, WindowFunction::BlackmanHarris},
-        {512, WindowFunction::Hann},
-        {512, WindowFunction::None},
-        {1024, WindowFunction::Hann},
-        {512, WindowFunction::Hann},
+        {1024, WindowFunction::Hann}, {1024, WindowFunction::BlackmanHarris}, {512, WindowFunction::Hann},
+        {512, WindowFunction::None},  {1024, WindowFunction::Hann},           {512, WindowFunction::Hann},
     };
 
     for(const auto& [fftSize, windowFunction] : requests) {

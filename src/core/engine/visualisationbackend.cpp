@@ -740,8 +740,8 @@ bool VisualisationBackend::fillSpectrumWindow(VisualisationSession::SpectrumWind
             const auto denom = static_cast<float>(window.frameCount - 1);
 
             for(size_t frameIndex{0}; frameIndex < entry.gains.size(); ++frameIndex) {
-                const float phase = (static_cast<float>(frameIndex) * 2.0F * std::numbers::pi_v<float>) / denom;
-                const float gain  = spectrumWindowGain(windowFunction, phase);
+                const float phase       = (static_cast<float>(frameIndex) * 2.0F * std::numbers::pi_v<float>) / denom;
+                const float gain        = spectrumWindowGain(windowFunction, phase);
                 entry.gains[frameIndex] = gain;
                 gainSum += gain;
             }

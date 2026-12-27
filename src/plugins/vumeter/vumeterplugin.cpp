@@ -77,22 +77,22 @@ void VuMeterPlugin::initialise(const GuiPluginContext& context)
                     "SpectrumVisualiserHold.ShowWindow", VuMeterWidget::Type::SpectrumHold,
                     tr("Spectrum analyzer with level hold"), u"SpectrumAnalyzerHold/WindowState"_s);
 
-    m_widgetProvider->registerWidget(
-        u"VUMeter"_s,
-        [this] {
-            return new VuMeterWidget(VuMeterWidget::Type::Rms, m_engine, m_playerController, m_coverRepository,
-                                     m_trackSelection, m_settings);
-        },
-        u"VU Meter"_s, {.supportsToolbar = true, .toolbarAreas = Qt::AllToolBarAreas});
+    m_widgetProvider->registerWidget(u"VUMeter"_s,
+                                     [this] {
+                                         return new VuMeterWidget(VuMeterWidget::Type::Rms, m_engine,
+                                                                  m_playerController, m_coverRepository,
+                                                                  m_trackSelection, m_settings);
+                                     },
+                                     u"VU Meter"_s, {.supportsToolbar = true, .toolbarAreas = Qt::AllToolBarAreas});
     m_widgetProvider->setSubMenus(u"VUMeter"_s, {tr("Visualisations")});
 
-    m_widgetProvider->registerWidget(
-        u"PeakMeter"_s,
-        [this] {
-            return new VuMeterWidget(VuMeterWidget::Type::Peak, m_engine, m_playerController, m_coverRepository,
-                                     m_trackSelection, m_settings);
-        },
-        u"Peak Meter"_s, {.supportsToolbar = true, .toolbarAreas = Qt::AllToolBarAreas});
+    m_widgetProvider->registerWidget(u"PeakMeter"_s,
+                                     [this] {
+                                         return new VuMeterWidget(VuMeterWidget::Type::Peak, m_engine,
+                                                                  m_playerController, m_coverRepository,
+                                                                  m_trackSelection, m_settings);
+                                     },
+                                     u"Peak Meter"_s, {.supportsToolbar = true, .toolbarAreas = Qt::AllToolBarAreas});
     m_widgetProvider->setSubMenus(u"PeakMeter"_s, {tr("Visualisations")});
 }
 } // namespace Fooyin::VuMeter

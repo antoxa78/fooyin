@@ -335,9 +335,8 @@ void Widgets::registerWidgets()
     provider->setSubMenus(u"PlayerControls"_s, {tr("Controls")});
     provider->setAppearanceComponents(u"PlayerControls"_s, Component::ToolButton);
 
-    provider->registerWidget(
-        u"PlayerVisualiser"_s, [this] { return new PlayerVisualiser(m_core->engine(), m_window); },
-        tr("Visualisation"), {.supportsToolbar = true, .toolbarAreas = Qt::AllToolBarAreas});
+    provider->registerWidget(u"PlayerVisualiser"_s, [this] { return new PlayerVisualiser(m_core->engine(), m_window); },
+                             tr("Visualisation"), {.supportsToolbar = true, .toolbarAreas = Qt::AllToolBarAreas});
     provider->setSubMenus(u"PlayerVisualiser"_s, {tr("Controls")});
 
     provider->registerWidget(u"PlaylistControls"_s,

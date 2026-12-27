@@ -59,15 +59,15 @@ constexpr auto TickInterval  = 10;
 constexpr auto LegendPadding = 10;
 constexpr auto DefaultFps    = Fooyin::Gui::FrameRate::Preset::Fps40;
 
-constexpr int SpectrumUpdateIntervalMs = 33;
-constexpr int SpectrumFftSize          = 4096;
-constexpr double SpectrumMinFrequency  = 30.0;
-constexpr double SpectrumMaxFrequency  = 20000.0;
-constexpr int SpectrumPadding          = 8;
-constexpr int SpectrumBarWidth         = 4;
-constexpr int SpectrumBarGap           = 2;
-constexpr int SpectrumMinBands         = 8;
-constexpr int SpectrumMaxBands         = 256;
+constexpr int SpectrumUpdateIntervalMs  = 33;
+constexpr int SpectrumFftSize           = 4096;
+constexpr double SpectrumMinFrequency   = 30.0;
+constexpr double SpectrumMaxFrequency   = 20000.0;
+constexpr int SpectrumPadding           = 8;
+constexpr int SpectrumBarWidth          = 4;
+constexpr int SpectrumBarGap            = 2;
+constexpr int SpectrumMinBands          = 8;
+constexpr int SpectrumMaxBands          = 256;
 constexpr float SpectrumMinDb           = -65.0F;
 constexpr float SpectrumMaxDb           = 0.0F;
 constexpr float SpectrumFalloffDbPerSec = 42.0F;
@@ -992,8 +992,7 @@ void VuMeterWidgetPrivate::updateSpectrumTargets()
         return;
     }
 
-    const double maxFrequency
-        = std::min(SpectrumMaxFrequency, static_cast<double>(m_spectrumFrame.sampleRate) * 0.5);
+    const double maxFrequency = std::min(SpectrumMaxFrequency, static_cast<double>(m_spectrumFrame.sampleRate) * 0.5);
     if(maxFrequency <= SpectrumMinFrequency) {
         std::ranges::fill(m_spectrumTargets, 0.0F);
         return;
@@ -1092,16 +1091,16 @@ void VuMeterWidgetPrivate::paintSpectrum(QPainter& painter)
     background.setColorAt(1.0, QColor{15, 18, 22});
     painter.fillRect(m_self->rect(), background);
 
-    const int bandCount  = static_cast<int>(m_spectrumLevels.size());
+    const int bandCount = static_cast<int>(m_spectrumLevels.size());
     if(bandCount <= 0) {
         return;
     }
 
-    const int totalWidth = (bandCount * SpectrumBarWidth) + ((bandCount - 1) * SpectrumBarGap);
+    const int totalWidth     = (bandCount * SpectrumBarWidth) + ((bandCount - 1) * SpectrumBarGap);
     const int availableWidth = width - (SpectrumPadding * 2);
-    const int xOffset    = std::max(0, SpectrumPadding + ((availableWidth - totalWidth) / 2));
-    const int innerHeight = std::max(1, height - (SpectrumPadding * 2));
-    const int bottom      = height - SpectrumPadding;
+    const int xOffset        = std::max(0, SpectrumPadding + ((availableWidth - totalWidth) / 2));
+    const int innerHeight    = std::max(1, height - (SpectrumPadding * 2));
+    const int bottom         = height - SpectrumPadding;
 
     QLinearGradient gradient{0.0, static_cast<qreal>(bottom), 0.0, static_cast<qreal>(SpectrumPadding)};
     gradient.setColorAt(0.0, QColor{93, 148, 201});
