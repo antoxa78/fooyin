@@ -154,6 +154,7 @@ PlaylistTabs::PlaylistTabs(ActionManager* actionManager, WidgetProvider* widgetP
     });
     m_tabs->setDocumentMode(true);
     m_tabs->setMovable(true);
+    m_tabs->setTabBarAutoHide(false);
 
     applyConfig(defaultConfig());
 
