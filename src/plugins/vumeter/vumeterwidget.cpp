@@ -22,6 +22,7 @@
 #include "vumetercolours.h"
 
 #include <core/engine/enginecontroller.h>
+#include <core/engine/visualisationservice.h>
 #include <gui/brushsource.h>
 #include <gui/configdialog.h>
 #include <gui/coverprovider.h>
@@ -39,11 +40,14 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QLabel>
+#include <QLinearGradient>
 #include <QMenu>
 #include <QPainter>
+#include <QTimer>
 #include <QTimerEvent>
 
 #include <cmath>
+#include <vector>
 
 using namespace Qt::StringLiterals;
 
@@ -54,6 +58,20 @@ constexpr auto DbRange       = MaxDb - MinDb;
 constexpr auto TickInterval  = 10;
 constexpr auto LegendPadding = 10;
 constexpr auto DefaultFps    = Fooyin::Gui::FrameRate::Preset::Fps40;
+
+constexpr int SpectrumUpdateIntervalMs = 33;
+constexpr int SpectrumFftSize          = 4096;
+constexpr double SpectrumMinFrequency  = 30.0;
+constexpr double SpectrumMaxFrequency  = 20000.0;
+constexpr int SpectrumPadding          = 8;
+constexpr int SpectrumBarWidth         = 4;
+constexpr int SpectrumBarGap           = 2;
+constexpr int SpectrumMinBands         = 8;
+constexpr int SpectrumMaxBands         = 256;
+constexpr float SpectrumMinDb           = -65.0F;
+constexpr float SpectrumMaxDb           = 0.0F;
+constexpr float SpectrumFalloffDbPerSec = 42.0F;
+constexpr float SpectrumPeakHoldMs      = 900.0F;
 
 // Settings
 constexpr auto PeakHoldTimeKey          = u"PeakHoldTime";
@@ -104,6 +122,13 @@ float dbFromScale(float scale)
     return MinDb + (std::clamp(scale, 0.0F, 1.0F) * DbRange);
 }
 
+float spectrumLinearToScale(float linear)
+{
+    static constexpr float MinLinear = 1.0e-9F;
+    const float db                   = 20.0F * std::log10(std::max(linear, MinLinear));
+    return std::clamp((db - SpectrumMinDb) / (SpectrumMaxDb - SpectrumMinDb), 0.0F, 1.0F);
+}
+
 QString channelName(int channel)
 {
     static const QStringList channelNames
@@ -136,6 +161,16 @@ public:
     void createGradient();
     void setUpdateFps(int fps);
 
+    void setType(VuMeterWidget::Type type);
+    [[nodiscard]] bool isSpectrum() const;
+    void ensureSpectrumSize();
+    [[nodiscard]] int spectrumBandCount() const;
+    [[nodiscard]] bool hasActiveSpectrumLevels() const;
+    void startSpectrumTimer();
+    void updateSpectrumTargets();
+    void tickSpectrum();
+    void paintSpectrum(QPainter& painter);
+
     bool setOrientation(Qt::Orientation orientation);
 
     void invalidateStaticLayer();
@@ -161,11 +196,23 @@ public:
     void engineStateChanged(Engine::PlaybackState state);
 
     VuMeterWidget* m_self;
+    EngineController* m_engine;
+    Engine::PlaybackState m_engineState;
 
     AudioFormat m_format;
     std::array<float, MaxChannels> m_channelDbLevels;
     std::array<float, MaxChannels> m_channelPeaks;
     std::array<double, MaxChannels> m_peakHoldRemainingMs;
+
+    VisualisationSessionPtr m_spectrumSession;
+    VisualisationSession::SpectrumWindow m_spectrumFrame;
+    QMetaObject::Connection m_levelConnection;
+    QTimer m_spectrumTimer;
+    QElapsedTimer m_spectrumElapsedTimer;
+    std::vector<float> m_spectrumLevels;
+    std::vector<float> m_spectrumTargets;
+    std::vector<float> m_spectrumPeakLevels;
+    std::vector<double> m_spectrumPeakHoldRemainingMs;
 
     VuMeterWidget::Type m_type{VuMeterWidget::Type::Peak};
     Qt::Orientation m_orientation{Qt::Horizontal};
@@ -213,11 +260,15 @@ public:
 
 VuMeterWidgetPrivate::VuMeterWidgetPrivate(VuMeterWidget* self, VuMeterWidget::Type type, EngineController* engine)
     : m_self{self}
+    , m_engine{engine}
+    , m_engineState{engine->engineState()}
     , m_type{type}
 {
     m_format.setSampleFormat(SampleFormat::F32);
 
-    engineStateChanged(engine->engineState());
+    m_spectrumTimer.setInterval(SpectrumUpdateIntervalMs);
+    m_spectrumTimer.setTimerType(Qt::PreciseTimer);
+    QObject::connect(&m_spectrumTimer, &QTimer::timeout, m_self, [this] { tickSpectrum(); });
 
     QObject::connect(engine, &EngineController::engineStateChanged, m_self,
                      [this](Engine::PlaybackState state) { engineStateChanged(state); });
@@ -227,7 +278,17 @@ VuMeterWidgetPrivate::VuMeterWidgetPrivate(VuMeterWidget* self, VuMeterWidget::T
     });
 
     reset();
+    if(isSpectrum() && m_engine) {
+        if(auto* service = m_engine->visualisationService()) {
+            m_spectrumSession = service->createSession();
+            if(m_spectrumSession) {
+                m_spectrumSession->requestBacklog(1000);
+            }
+        }
+        ensureSpectrumSize();
+    }
     updateSize();
+    engineStateChanged(m_engineState);
 }
 
 void VuMeterWidgetPrivate::reset()
@@ -782,9 +843,26 @@ void VuMeterWidgetPrivate::drawVerticalBars(QPainter& painter, float x, float ch
 
 void VuMeterWidgetPrivate::engineStateChanged(Engine::PlaybackState state)
 {
+    m_engineState   = state;
     m_paused        = state == Engine::PlaybackState::Paused;
     m_changingTrack = true;
     updateSize();
+
+    if(isSpectrum()) {
+        if(state == Engine::PlaybackState::Playing) {
+            if(m_spectrumSession) {
+                m_spectrumSession->requestBacklog(1000);
+            }
+            startSpectrumTimer();
+        }
+        else {
+            std::ranges::fill(m_spectrumTargets, 0.0F);
+            if(hasActiveSpectrumLevels()) {
+                startSpectrumTimer();
+            }
+        }
+        return;
+    }
 
     switch(state) {
         case Engine::PlaybackState::Playing:
@@ -816,6 +894,259 @@ void VuMeterWidgetPrivate::engineStateChanged(Engine::PlaybackState state)
     }
 }
 
+void VuMeterWidgetPrivate::setType(VuMeterWidget::Type type)
+{
+    if(m_type == type) {
+        return;
+    }
+
+    m_type = type;
+    m_updateTimer.stop();
+    m_spectrumTimer.stop();
+    m_stopping = false;
+    reset();
+    m_spectrumLevels.clear();
+    m_spectrumTargets.clear();
+    m_spectrumPeakLevels.clear();
+    m_spectrumPeakHoldRemainingMs.clear();
+    m_spectrumSession.reset();
+
+    if(isSpectrum()) {
+        if(m_engine) {
+            if(auto* service = m_engine->visualisationService()) {
+                m_spectrumSession = service->createSession();
+                if(m_spectrumSession) {
+                    m_spectrumSession->requestBacklog(1000);
+                }
+            }
+        }
+        ensureSpectrumSize();
+    }
+
+    engineStateChanged(m_engineState);
+}
+
+bool VuMeterWidgetPrivate::isSpectrum() const
+{
+    return m_type == VuMeterWidget::Type::Spectrum || m_type == VuMeterWidget::Type::SpectrumHold;
+}
+
+int VuMeterWidgetPrivate::spectrumBandCount() const
+{
+    const int availableWidth = std::max(1, m_self->width() - (SpectrumPadding * 2));
+    return std::clamp((availableWidth + SpectrumBarGap) / (SpectrumBarWidth + SpectrumBarGap), SpectrumMinBands,
+                      SpectrumMaxBands);
+}
+
+void VuMeterWidgetPrivate::ensureSpectrumSize()
+{
+    const int bandCount = spectrumBandCount();
+    if(m_spectrumLevels.size() != static_cast<size_t>(bandCount)) {
+        m_spectrumLevels.assign(static_cast<size_t>(bandCount), 0.0F);
+        m_spectrumTargets.assign(static_cast<size_t>(bandCount), 0.0F);
+        m_spectrumPeakLevels.assign(static_cast<size_t>(bandCount), 0.0F);
+        m_spectrumPeakHoldRemainingMs.assign(static_cast<size_t>(bandCount), 0.0);
+    }
+}
+
+bool VuMeterWidgetPrivate::hasActiveSpectrumLevels() const
+{
+    if(std::ranges::any_of(m_spectrumLevels, [](float level) { return level > 0.0F; })) {
+        return true;
+    }
+    return m_type == VuMeterWidget::Type::SpectrumHold
+        && std::ranges::any_of(m_spectrumPeakLevels, [](float level) { return level > 0.0F; });
+}
+
+void VuMeterWidgetPrivate::startSpectrumTimer()
+{
+    if(!m_spectrumTimer.isActive()) {
+        m_spectrumElapsedTimer.restart();
+        m_spectrumTimer.start();
+    }
+}
+
+void VuMeterWidgetPrivate::updateSpectrumTargets()
+{
+    if(!m_spectrumSession) {
+        std::ranges::fill(m_spectrumTargets, 0.0F);
+        return;
+    }
+
+    const uint64_t currentTimeMs = m_spectrumSession->currentTimeMs();
+    if(currentTimeMs == 0) {
+        std::ranges::fill(m_spectrumTargets, 0.0F);
+        return;
+    }
+
+    if(!m_spectrumSession->getSpectrumWindow(m_spectrumFrame, currentTimeMs, SpectrumFftSize,
+                                             VisualisationSession::SpectrumWindowFunction::Hann)
+       || !m_spectrumFrame.isValid()) {
+        std::ranges::fill(m_spectrumTargets, 0.0F);
+        return;
+    }
+
+    const auto bins = m_spectrumFrame.bins();
+    if(bins.size() < 2) {
+        std::ranges::fill(m_spectrumTargets, 0.0F);
+        return;
+    }
+
+    const double maxFrequency
+        = std::min(SpectrumMaxFrequency, static_cast<double>(m_spectrumFrame.sampleRate) * 0.5);
+    if(maxFrequency <= SpectrumMinFrequency) {
+        std::ranges::fill(m_spectrumTargets, 0.0F);
+        return;
+    }
+
+    const double binWidth
+        = static_cast<double>(m_spectrumFrame.sampleRate) / static_cast<double>(m_spectrumFrame.fftSize);
+    const double frequencyRatio = maxFrequency / SpectrumMinFrequency;
+    const auto bandCount        = static_cast<int>(m_spectrumTargets.size());
+
+    for(int band{0}; band < bandCount; ++band) {
+        const double lowFrequency
+            = SpectrumMinFrequency * std::pow(frequencyRatio, static_cast<double>(band) / bandCount);
+        const double highFrequency
+            = SpectrumMinFrequency * std::pow(frequencyRatio, static_cast<double>(band + 1) / bandCount);
+
+        const auto startBin
+            = std::clamp(static_cast<size_t>(std::floor(lowFrequency / binWidth)), size_t{1}, bins.size() - 1);
+        const auto endBin
+            = std::clamp(static_cast<size_t>(std::ceil(highFrequency / binWidth)), startBin + 1, bins.size());
+
+        float maxMagnitude{0.0F};
+        for(size_t bin{startBin}; bin < endBin; ++bin) {
+            maxMagnitude = std::max(maxMagnitude, bins[bin]);
+        }
+
+        m_spectrumTargets[static_cast<size_t>(band)] = spectrumLinearToScale(maxMagnitude);
+    }
+}
+
+void VuMeterWidgetPrivate::tickSpectrum()
+{
+    const auto elapsedMs = static_cast<float>(m_spectrumElapsedTimer.restart());
+    const float dt       = std::clamp(elapsedMs / 1000.0F, 0.001F, 0.25F);
+
+    if(m_engineState == Engine::PlaybackState::Playing) {
+        updateSpectrumTargets();
+    }
+
+    const float falloff     = (SpectrumFalloffDbPerSec / (SpectrumMaxDb - SpectrumMinDb)) * dt;
+    const float peakFalloff = (SpectrumFalloffDbPerSec * 0.6F / (SpectrumMaxDb - SpectrumMinDb)) * dt;
+    const bool holdLevels   = m_type == VuMeterWidget::Type::SpectrumHold;
+    bool changed{false};
+
+    for(size_t band{0}; band < m_spectrumLevels.size(); ++band) {
+        float& level               = m_spectrumLevels[band];
+        const float next           = std::max(m_spectrumTargets[band], level - falloff);
+        const float displayedLevel = next >= 0.0005F ? next : 0.0F;
+        changed |= displayedLevel != level;
+        level = displayedLevel;
+
+        if(holdLevels && band < m_spectrumPeakLevels.size() && band < m_spectrumPeakHoldRemainingMs.size()) {
+            float& peak    = m_spectrumPeakLevels[band];
+            double& holdMs = m_spectrumPeakHoldRemainingMs[band];
+
+            if(level >= peak) {
+                if(peak != level) {
+                    peak    = level;
+                    changed = true;
+                }
+                holdMs = static_cast<double>(SpectrumPeakHoldMs);
+            }
+            else if(holdMs > 0.0) {
+                holdMs = std::max(0.0, holdMs - static_cast<double>(elapsedMs));
+            }
+            else if(peak > 0.0F) {
+                peak    = std::max(level, peak - peakFalloff);
+                changed = true;
+            }
+
+            if(peak < 0.0005F) {
+                peak = 0.0F;
+            }
+        }
+    }
+
+    if(changed) {
+        m_self->update();
+    }
+
+    if(m_engineState != Engine::PlaybackState::Playing && !hasActiveSpectrumLevels()) {
+        m_spectrumTimer.stop();
+    }
+}
+
+void VuMeterWidgetPrivate::paintSpectrum(QPainter& painter)
+{
+    const int width  = m_self->width();
+    const int height = m_self->height();
+    if(width <= 0 || height <= 0) {
+        return;
+    }
+
+    QLinearGradient background{0.0, 0.0, 0.0, static_cast<qreal>(height)};
+    background.setColorAt(0.0, QColor{27, 31, 37});
+    background.setColorAt(1.0, QColor{15, 18, 22});
+    painter.fillRect(m_self->rect(), background);
+
+    const int bandCount  = static_cast<int>(m_spectrumLevels.size());
+    if(bandCount <= 0) {
+        return;
+    }
+
+    const int totalWidth = (bandCount * SpectrumBarWidth) + ((bandCount - 1) * SpectrumBarGap);
+    const int availableWidth = width - (SpectrumPadding * 2);
+    const int xOffset    = std::max(0, SpectrumPadding + ((availableWidth - totalWidth) / 2));
+    const int innerHeight = std::max(1, height - (SpectrumPadding * 2));
+    const int bottom      = height - SpectrumPadding;
+
+    QLinearGradient gradient{0.0, static_cast<qreal>(bottom), 0.0, static_cast<qreal>(SpectrumPadding)};
+    gradient.setColorAt(0.0, QColor{93, 148, 201});
+    gradient.setColorAt(1.0, QColor{224, 231, 238});
+
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, false);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(gradient);
+
+    for(int band{0}; band < bandCount; ++band) {
+        const float level = m_spectrumLevels[static_cast<size_t>(band)];
+        int barHeight     = static_cast<int>(std::round(level * static_cast<float>(innerHeight)));
+        if(level > 0.0F) {
+            barHeight = std::max(1, barHeight);
+        }
+        if(barHeight <= 0) {
+            continue;
+        }
+        barHeight = std::min(barHeight, innerHeight);
+
+        const int x = xOffset + (band * (SpectrumBarWidth + SpectrumBarGap));
+        painter.drawRect(QRect{x, bottom - barHeight, SpectrumBarWidth, barHeight});
+    }
+
+    if(m_type == VuMeterWidget::Type::SpectrumHold && bandCount <= static_cast<int>(m_spectrumPeakLevels.size())) {
+        painter.setBrush(QColor{244, 248, 255, 235});
+        for(int band{0}; band < bandCount; ++band) {
+            const float peak = m_spectrumPeakLevels[static_cast<size_t>(band)];
+            if(peak <= 0.0F) {
+                continue;
+            }
+
+            int peakHeight = static_cast<int>(std::round(peak * static_cast<float>(innerHeight)));
+            peakHeight     = std::clamp(peakHeight, 1, innerHeight);
+
+            const int x = xOffset + (band * (SpectrumBarWidth + SpectrumBarGap));
+            const int y = bottom - peakHeight;
+            painter.drawRect(QRect{x, y, SpectrumBarWidth, 2});
+        }
+    }
+
+    painter.restore();
+}
+
 VuMeterWidget::VuMeterWidget(Type type, EngineController* engine, PlayerController* playerController,
                              CoverRepository* coverRepository, TrackSelectionController* selectionController,
                              SettingsManager* settings, QWidget* parent)
@@ -829,6 +1160,7 @@ VuMeterWidget::VuMeterWidget(Type type, EngineController* engine, PlayerControll
     setObjectName(VuMeterWidget::name());
     m_config = defaultConfig();
     applyConfig(m_config);
+    updateLevelSubscription();
 
     QObject::connect(m_backgroundSource, &BackgroundImageSource::pixmapChanged, m_background,
                      &WidgetBackground::setPixmap);
@@ -846,12 +1178,32 @@ VuMeterWidget::~VuMeterWidget() = default;
 
 QString VuMeterWidget::name() const
 {
-    return p->m_type == Type::Peak ? tr("Peak Meter") : tr("VU Meter");
+    switch(p->m_type) {
+        case Type::Peak:
+            return tr("Peak Meter");
+        case Type::Rms:
+            return tr("VU Meter");
+        case Type::Spectrum:
+            return tr("Spectrum analyzer");
+        case Type::SpectrumHold:
+            return tr("Spectrum analyzer with level hold");
+    }
+    return tr("VU Meter");
 }
 
 QString VuMeterWidget::layoutName() const
 {
-    return p->m_type == Type::Peak ? u"PeakMeter"_s : u"VUMeter"_s;
+    switch(p->m_type) {
+        case Type::Peak:
+            return u"PeakMeter"_s;
+        case Type::Rms:
+            return u"VUMeter"_s;
+        case Type::Spectrum:
+            return u"SpectrumVisualiser"_s;
+        case Type::SpectrumHold:
+            return u"SpectrumVisualiserHold"_s;
+    }
+    return u"VUMeter"_s;
 }
 
 void VuMeterWidget::saveLayoutData(QJsonObject& layout)
@@ -878,6 +1230,32 @@ void VuMeterWidget::loadLayoutData(const QJsonObject& layout)
 
 void VuMeterWidget::populateContextMenu(QMenu* menu)
 {
+    auto* visualisationMenu  = menu->addMenu(tr("Visualisation"));
+    auto* visualisationGroup = new QActionGroup(visualisationMenu);
+    visualisationGroup->setExclusive(true);
+
+    const auto addVisualisation = [this, visualisationMenu, visualisationGroup](const QString& text, Type type) {
+        auto* action = new QAction(text, visualisationGroup);
+        action->setCheckable(true);
+        action->setChecked(p->m_type == type);
+        visualisationGroup->addAction(action);
+        QObject::connect(action, &QAction::triggered, this, [this, type] { setType(type); });
+        visualisationMenu->addAction(action);
+    };
+
+    addVisualisation(tr("VU Meter"), Type::Rms);
+    addVisualisation(tr("Spectrum analyzer"), Type::Spectrum);
+    addVisualisation(tr("Spectrum analyzer with level hold"), Type::SpectrumHold);
+    if(p->m_type == Type::Peak) {
+        addVisualisation(tr("Peak Meter"), Type::Peak);
+    }
+
+    if(p->isSpectrum()) {
+        return;
+    }
+
+    menu->addSeparator();
+
     auto* showPeaks = new QAction(tr("Show peaks"), menu);
     showPeaks->setCheckable(true);
     showPeaks->setChecked(p->m_showPeaks);
@@ -940,8 +1318,24 @@ void VuMeterWidget::populateContextMenu(QMenu* menu)
     addConfigureAction(menu);
 }
 
+void VuMeterWidget::updateLevelSubscription()
+{
+    if(p->isSpectrum()) {
+        QObject::disconnect(p->m_levelConnection);
+        p->m_levelConnection = {};
+    }
+    else if(!p->m_levelConnection) {
+        p->m_levelConnection
+            = QObject::connect(p->m_engine, &EngineController::levelReady, this, &VuMeterWidget::renderLevel);
+    }
+}
+
 void VuMeterWidget::renderLevel(const LevelFrame& frame)
 {
+    if(p->isSpectrum()) {
+        return;
+    }
+
     if(!m_config.clearWhenPaused && p->m_paused) {
         return;
     }
@@ -991,50 +1385,26 @@ VuMeterWidget::Type VuMeterWidget::type() const
     return p->m_type;
 }
 
-Qt::Orientation VuMeterWidget::orientation() const
+void VuMeterWidget::setType(Type type)
 {
-    return p->m_orientation;
+    if(p->m_type == type) {
+        return;
+    }
+
+    p->setType(type);
+    updateLevelSubscription();
+    setObjectName(VuMeterWidget::name());
+    if(isWindow()) {
+        setWindowTitle(name());
+    }
+    updateGeometry();
+    update();
 }
 
 void VuMeterWidget::setOrientation(Qt::Orientation orientation)
 {
     p->m_autoOrientation = false;
     p->setOrientation(orientation);
-}
-
-void VuMeterWidget::setChannelSpacing(int size)
-{
-    p->m_channelSpacing = static_cast<float>(size);
-    p->invalidateStaticLayer();
-    update();
-}
-
-void VuMeterWidget::setBarSize(int size)
-{
-    p->m_barSize = static_cast<float>(size);
-    p->invalidateStaticLayer();
-    update();
-}
-
-void VuMeterWidget::setBarSpacing(int size)
-{
-    p->m_barSpacing = static_cast<float>(size);
-    p->invalidateStaticLayer();
-    update();
-}
-
-void VuMeterWidget::setBarSections(int count)
-{
-    p->m_barSections = count;
-    p->invalidateStaticLayer();
-    update();
-}
-
-void VuMeterWidget::setSectionSpacing(int size)
-{
-    p->m_sectionSpacing = static_cast<float>(size);
-    p->invalidateStaticLayer();
-    update();
 }
 
 QSize VuMeterWidget::minimumSizeHint() const
@@ -1413,7 +1783,10 @@ void VuMeterWidget::saveConfigToLayout(const ConfigData& config, QJsonObject& la
 
 void VuMeterWidget::resizeEvent(QResizeEvent* event)
 {
-    if(p->m_autoOrientation) {
+    if(p->isSpectrum()) {
+        p->ensureSpectrumSize();
+    }
+    else if(p->m_autoOrientation) {
         p->setOrientation(automaticOrientation());
     }
     p->updateSize();
@@ -1432,6 +1805,12 @@ void VuMeterWidget::timerEvent(QTimerEvent* event)
 
 void VuMeterWidget::paintEvent(QPaintEvent* event)
 {
+    if(p->isSpectrum()) {
+        QPainter painter{this};
+        p->paintSpectrum(painter);
+        return;
+    }
+
     QPainter painter{this};
     painter.fillRect(rect(),
                      resolveBrush(p->m_colours.backgroundBrush(), palette(), palette().currentColorGroup(), rect()));

@@ -48,7 +48,9 @@ public:
     enum class Type : uint8_t
     {
         Peak = 0,
-        Rms
+        Rms,
+        Spectrum,
+        SpectrumHold
     };
 
     explicit VuMeterWidget(Type type, EngineController* engine, PlayerController* playerController,
@@ -62,16 +64,7 @@ public:
     void loadLayoutData(const QJsonObject& layout) override;
     void populateContextMenu(QMenu* menu) override;
 
-    void renderLevel(const LevelFrame& frame);
-
     [[nodiscard]] Type type() const;
-    [[nodiscard]] Qt::Orientation orientation() const;
-    void setOrientation(Qt::Orientation orientation);
-    void setChannelSpacing(int size);
-    void setBarSize(int size);
-    void setBarSpacing(int size);
-    void setBarSections(int count);
-    void setSectionSpacing(int size);
 
     [[nodiscard]] QSize minimumSizeHint() const override;
     [[nodiscard]] QSize sizeHint() const override;
@@ -120,6 +113,10 @@ protected:
 
 private:
     [[nodiscard]] QString settingsKey(QStringView key) const;
+    void setType(Type type);
+    void setOrientation(Qt::Orientation orientation);
+    void updateLevelSubscription();
+    void renderLevel(const LevelFrame& frame);
 
     SettingsManager* m_settings;
     BackgroundImageSource* m_backgroundSource;

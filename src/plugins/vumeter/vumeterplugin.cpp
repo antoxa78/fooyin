@@ -22,8 +22,6 @@
 #include "vumetercolours.h"
 #include "vumeterwidget.h"
 
-#include <core/engine/enginecontroller.h>
-#include <core/player/playercontroller.h>
 #include <gui/guiconstants.h>
 #include <gui/widgetprovider.h>
 #include <utils/actions/actioncontainer.h>
@@ -62,23 +60,28 @@ void VuMeterPlugin::initialise(const GuiPluginContext& context)
         QObject::connect(action, &QAction::triggered, this, [this, type, title, stateKey] {
             auto* window = new VuMeterWidget(type, m_engine, m_playerController, m_coverRepository, m_trackSelection,
                                              m_settings);
-            QObject::connect(m_engine, &EngineController::levelReady, window, &VuMeterWidget::renderLevel);
-            window->showStandaloneWindow(title, stateKey, true);
+            window->setWindowFlags(Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint
+                                   | Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint);
+            window->setMinimumSize(200, 100);
+            window->showStandaloneWindow(title, stateKey, false, QSize{640, 320});
         });
     };
 
     addWindowAction(tr("&VU Meter"), tr("Open a VU meter in a separate window"), "VUMeter.ShowWindow",
                     VuMeterWidget::Type::Rms, tr("VU Meter"), u"VUMeter/WindowState"_s);
-    addWindowAction(tr("&Peak Meter"), tr("Open a peak meter in a separate window"), "PeakMeter.ShowWindow",
-                    VuMeterWidget::Type::Peak, tr("Peak Meter"), u"PeakMeter/WindowState"_s);
+    addWindowAction(tr("&Spectrum analyzer"), tr("Open a spectrum analyzer in a separate window"),
+                    "SpectrumVisualiser.ShowWindow", VuMeterWidget::Type::Spectrum, tr("Spectrum analyzer"),
+                    u"SpectrumAnalyzer/WindowState"_s);
+    addWindowAction(tr("Spectrum analyzer (&level hold)"),
+                    tr("Open a spectrum analyzer with held level markers in a separate window"),
+                    "SpectrumVisualiserHold.ShowWindow", VuMeterWidget::Type::SpectrumHold,
+                    tr("Spectrum analyzer with level hold"), u"SpectrumAnalyzerHold/WindowState"_s);
 
     m_widgetProvider->registerWidget(
         u"VUMeter"_s,
         [this] {
-            auto* meter = new VuMeterWidget(VuMeterWidget::Type::Rms, m_engine, m_playerController, m_coverRepository,
-                                            m_trackSelection, m_settings);
-            QObject::connect(m_engine, &EngineController::levelReady, meter, &VuMeterWidget::renderLevel);
-            return meter;
+            return new VuMeterWidget(VuMeterWidget::Type::Rms, m_engine, m_playerController, m_coverRepository,
+                                     m_trackSelection, m_settings);
         },
         u"VU Meter"_s, {.supportsToolbar = true, .toolbarAreas = Qt::AllToolBarAreas});
     m_widgetProvider->setSubMenus(u"VUMeter"_s, {tr("Visualisations")});
@@ -86,10 +89,8 @@ void VuMeterPlugin::initialise(const GuiPluginContext& context)
     m_widgetProvider->registerWidget(
         u"PeakMeter"_s,
         [this] {
-            auto* meter = new VuMeterWidget(VuMeterWidget::Type::Peak, m_engine, m_playerController, m_coverRepository,
-                                            m_trackSelection, m_settings);
-            QObject::connect(m_engine, &EngineController::levelReady, meter, &VuMeterWidget::renderLevel);
-            return meter;
+            return new VuMeterWidget(VuMeterWidget::Type::Peak, m_engine, m_playerController, m_coverRepository,
+                                     m_trackSelection, m_settings);
         },
         u"Peak Meter"_s, {.supportsToolbar = true, .toolbarAreas = Qt::AllToolBarAreas});
     m_widgetProvider->setSubMenus(u"PeakMeter"_s, {tr("Visualisations")});
