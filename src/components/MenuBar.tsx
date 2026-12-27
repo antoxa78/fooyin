@@ -14,6 +14,7 @@ interface MenuBarProps {
   onOpenFolder: (files: File[]) => void;
   showLibraryTree: boolean;
   onToggleLibraryTree: () => void;
+  onShowAbout: () => void;
 }
 
 export default function MenuBar({
