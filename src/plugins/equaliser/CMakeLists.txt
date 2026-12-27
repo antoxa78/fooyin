@@ -1,0 +1,23 @@
+create_fooyin_plugin_internal(
+    equaliser
+    DEPENDS #
+        Fooyin::Core
+        Fooyin::Gui
+    SOURCES
+        equaliserdsp.cpp
+        equaliserdsp.h
+        equaliserplugin.cpp
+        equaliserplugin.h
+        equaliserpresetstore.cpp
+        equaliserpresetstore.h
+        equalisersettingswidget.cpp
+        equalisersettingswidget.h
+        equalisersliderstate.cpp
+        equalisersliderstate.h
+        supereq/fft.h
+        supereq/paramlist.h
+        supereq/supereq.h
+        supereq/supereq_compat.h
+        supereqadapter.cpp
+        supereqadapter.h
+)

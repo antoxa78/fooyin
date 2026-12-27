@@ -1,0 +1,179 @@
+/*
+ * Fooyin
+ * Copyright © 2024, Luke Taylor <luket@pm.me>
+ *
+ * Fooyin is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Fooyin is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Fooyin.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+#include "tageditorpanel.h"
+
+#include "tageditoreditor.h"
+#include "tagfilldialog.h"
+
+#include <core/engine/audioloader.h>
+#include <core/library/musiclibrary.h>
+#include <core/track.h>
+#include <gui/trackselectioncontroller.h>
+#include <gui/widgets/autoheaderview.h>
+#include <utils/settings/settingsmanager.h>
+
+#include <QJsonObject>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QVBoxLayout>
+
+using namespace Qt::StringLiterals;
+
+namespace Fooyin::TagEditor {
+TagEditorPanel::TagEditorPanel(ActionManager* actionManager, TagEditorFieldRegistry* registry, MusicLibrary* library,
+                               std::shared_ptr<AudioLoader> audioLoader, TrackSelectionController* selectionController,
+                               SettingsManager* settings, QWidget* parent)
+    : FyWidget{parent}
+    , m_library{library}
+    , m_audioLoader{std::move(audioLoader)}
+    , m_selectionController{selectionController}
+    , m_settings{settings}
+    , m_editor{new TagEditorEditor(actionManager, registry, m_audioLoader, library, settings, this)}
+    , m_applyButton{new QPushButton(tr("Apply"), this)}
+{
+    setObjectName(TagEditorPanel::name());
+
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins({});
+    layout->addWidget(m_editor);
+    m_editor->addTool(m_applyButton);
+
+    QObject::connect(m_applyButton, &QPushButton::clicked, this, &TagEditorPanel::apply);
+    QObject::connect(m_editor, &TagEditorEditor::saveAvailabilityChanged, m_applyButton, &QPushButton::setEnabled);
+    QObject::connect(m_editor, &TagEditorEditor::autoFillValuesRequested, this, &TagEditorPanel::autoFillValues);
+    QObject::connect(m_selectionController, &TrackSelectionController::displaySelectionChanged, this,
+                     &TagEditorPanel::selectionChanged);
+
+    selectionChanged();
+}
+
+QString TagEditorPanel::name() const
+{
+    return u"Tag Editor"_s;
+}
+
+QString TagEditorPanel::layoutName() const
+{
+    return u"TagEditor"_s;
+}
+
+void TagEditorPanel::saveLayoutData(QJsonObject& layout)
+{
+    QByteArray state         = m_editor->header()->saveHeaderState();
+    state                    = qCompress(state, 9);
+    layout["HeaderState"_L1] = QString::fromUtf8(state.toBase64());
+}
+
+void TagEditorPanel::loadLayoutData(const QJsonObject& layout)
+{
+    if(layout.contains("HeaderState"_L1)) {
+        const auto headerState = layout.value("HeaderState"_L1).toString().toUtf8();
+
+        if(!headerState.isEmpty() && headerState.isValidUtf8()) {
+            auto state = QByteArray::fromBase64(headerState);
+            state      = qUncompress(state);
+            m_editor->header()->restoreHeaderState(state);
+        }
+    }
+}
+
+void TagEditorPanel::selectionChanged()
+{
+    const TrackList newTracks = m_selectionController->displayTracks();
+
+    const bool tracksActuallyChanged
+        = newTracks.size() != m_currentTracks.size()
+       || !std::ranges::equal(newTracks, m_currentTracks,
+                              [](const Track& a, const Track& b) { return a.id() == b.id(); });
+
+    if(tracksActuallyChanged && m_editor->hasChanges()) {
+        const int result = QMessageBox::question(this, tr("Unsaved Changes"),
+                                                 tr("There are unsaved tag changes. Save before switching tracks?"),
+                                                 QMessageBox::Save | QMessageBox::Discard, QMessageBox::Save);
+
+        if(result == QMessageBox::Save && !apply()) {
+            return;
+        }
+    }
+
+    updateForTracks(newTracks);
+}
+
+bool TagEditorPanel::apply()
+{
+    if(!m_editor->hasChanges()) {
+        return true;
+    }
+    if(!m_editor->canSave()) {
+        return false;
+    }
+
+    const bool statOnly = m_editor->hasOnlyStatChanges();
+    const auto stats    = m_editor->changedStats();
+    const auto tracks   = m_editor->tracks();
+
+    TagEdits edits;
+    for(const auto& track : tracks) {
+        edits.emplace(track.identityKey(), TagEdit{track, !statOnly, stats});
+    }
+    if(!m_editor->confirmChanges(edits) || !std::ranges::equal(tracks, m_editor->tracks(), &Track::sameIdentityAs)) {
+        return false;
+    }
+
+    const auto changed = m_editor->applyChanges();
+    if(changed.empty()) {
+        return false;
+    }
+
+    for(const auto& track : changed) {
+        edits.at(track.identityKey()).track = track;
+    }
+    m_editor->submit(edits);
+    return true;
+}
+
+void TagEditorPanel::autoFillValues()
+{
+    if(m_fillDialog) {
+        m_fillDialog->raise();
+        m_fillDialog->activateWindow();
+        return;
+    }
+
+    if(!apply()) {
+        return;
+    }
+
+    m_fillDialog = openFillDialog(m_editor->tracks(), m_settings, this, [this](const FillValuesResult& result) {
+        if(!result.tracks.empty()) {
+            m_library->writeTrackMetadata(result.tracks);
+        }
+    });
+}
+
+void TagEditorPanel::updateForTracks(const TrackList& tracks)
+{
+    m_currentTracks = tracks;
+    m_editor->setTracks(tracks);
+}
+
+} // namespace Fooyin::TagEditor
+
+#include "moc_tageditorpanel.cpp"
