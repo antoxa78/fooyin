@@ -946,6 +946,8 @@ void GuiApplication::setupConnections()
     QObject::connect(m_fileMenu, &FileMenu::requestNewPlaylist, this, &GuiApplication::createNewPlaylist);
     QObject::connect(m_fileMenu, &FileMenu::requestNewAutoPlaylist, this, [this] { createNewAutoPlaylist(); });
     QObject::connect(m_fileMenu, &FileMenu::requestExit, this, &GuiApplication::close);
+    QObject::connect(m_fileMenu, &FileMenu::requestOpenFiles, this, &GuiApplication::openFilesDialog);
+    QObject::connect(m_fileMenu, &FileMenu::requestOpenFolders, this, &GuiApplication::openFolderDialog);
     QObject::connect(m_fileMenu, &FileMenu::requestAddFiles, this, &GuiApplication::addFiles);
     QObject::connect(m_fileMenu, &FileMenu::requestAddFolders, this, &GuiApplication::addFolders);
     QObject::connect(m_fileMenu, &FileMenu::requestAddStreamUrl, this, &GuiApplication::addStreamUrl);
@@ -2591,6 +2593,72 @@ AutoPlaylistDialog* GuiApplication::showAutoPlaylistDialog(Playlist* playlist)
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->show();
     return dialog;
+}
+
+namespace {
+QUrl lastFileDialogDirectory()
+{
+    const FyStateSettings stateSettings;
+    QUrl dir = QUrl::fromLocalFile(QDir::homePath());
+
+    const QString lastPath = stateSettings.value(Settings::Gui::Internal::LastFilePath).toString();
+    if(lastPath.isEmpty()) {
+        return dir;
+    }
+
+    const QUrl lastUrl = lastPath.startsWith(u"file:"_s) ? QUrl{lastPath} : QUrl::fromLocalFile(lastPath);
+    if(!lastUrl.isLocalFile()) {
+        return dir;
+    }
+
+    const QFileInfo info{lastUrl.toLocalFile()};
+    if(info.isDir()) {
+        dir = QUrl::fromLocalFile(info.absoluteFilePath());
+    }
+    else if(info.dir().exists()) {
+        dir = QUrl::fromLocalFile(info.absolutePath());
+    }
+
+    return dir;
+}
+} // namespace
+
+void GuiApplication::openFilesDialog()
+{
+    const QString audioExtensions
+        = Utils::extensionsToWildcards(m_core->audioLoader()->supportedFileExtensions()).join(" "_L1);
+    const QString allExtensions = u"%1 %2"_s.arg(audioExtensions, u"*.cue"_s);
+
+    const QString allFilter   = tr("All Supported Media Files (%1)").arg(allExtensions);
+    const QString filesFilter = tr("Audio Files (%1)").arg(audioExtensions);
+    const QStringList filters{allFilter, filesFilter};
+
+    const auto files = QFileDialog::getOpenFileUrls(m_mainWindow.get(), tr("Open Files"), lastFileDialogDirectory(),
+                                                    filters.join(";;"_L1), nullptr, QFileDialog::DontResolveSymlinks);
+
+    if(files.empty()) {
+        return;
+    }
+
+    FyStateSettings stateSettings;
+    stateSettings.setValue(Settings::Gui::Internal::LastFilePath, files.front());
+
+    openFiles(files, FileOpenAction::Default);
+}
+
+void GuiApplication::openFolderDialog()
+{
+    const QUrl dir = QFileDialog::getExistingDirectoryUrl(m_mainWindow.get(), tr("Open Folder"),
+                                                         lastFileDialogDirectory(), QFileDialog::DontResolveSymlinks);
+
+    if(dir.isEmpty()) {
+        return;
+    }
+
+    FyStateSettings stateSettings;
+    stateSettings.setValue(Settings::Gui::Internal::LastFilePath, dir);
+
+    openFiles({dir}, FileOpenAction::Default);
 }
 
 void GuiApplication::addFiles()

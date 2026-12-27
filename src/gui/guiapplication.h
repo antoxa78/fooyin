@@ -218,6 +218,8 @@ private:
     void createNewPlaylist() const;
     AutoPlaylistDialog* showAutoPlaylistDialog(Playlist* playlist = nullptr);
 
+    void openFilesDialog();
+    void openFolderDialog();
     void addFiles();
     void addFolders();
     void addStreamUrl();

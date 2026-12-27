@@ -173,6 +173,8 @@ constexpr auto AutoPlaylistDialog = "Fooyin.Context.AutoPlaylistDialog";
 } // namespace Context
 
 namespace Actions {
+constexpr auto OpenFiles                 = "File.OpenFiles";
+constexpr auto OpenFolders               = "File.OpenFolders";
 constexpr auto AddFiles                  = "File.AddFiles";
 constexpr auto AddFolders                = "File.AddFolders";
 constexpr auto AddStreamUrl              = "File.AddStreamUrl";

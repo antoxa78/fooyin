@@ -41,6 +41,23 @@ FileMenu::FileMenu(ActionManager* actionManager, QObject* parent)
 
     const QStringList fileCategory = {tr("File")};
 
+    auto* openFiles = new QAction(tr("&Open files…"), this);
+    openFiles->setStatusTip(tr("Open the specified files in a playlist and start playback"));
+    auto* openFilesCommand = m_actionManager->registerAction(openFiles, Constants::Actions::OpenFiles);
+    openFilesCommand->setCategories(fileCategory);
+    openFilesCommand->setDefaultShortcut(QKeySequence::Open);
+    fileMenu->addAction(openFilesCommand, Actions::Groups::One);
+    QObject::connect(openFiles, &QAction::triggered, this, &FileMenu::requestOpenFiles);
+
+    auto* openFolders = new QAction(tr("Open &folder…"), this);
+    openFolders->setStatusTip(tr("Open the contents of the specified directory in a playlist and start playback"));
+    auto* openFoldersCommand = m_actionManager->registerAction(openFolders, Constants::Actions::OpenFolders);
+    openFoldersCommand->setCategories(fileCategory);
+    fileMenu->addAction(openFoldersCommand, Actions::Groups::One);
+    QObject::connect(openFolders, &QAction::triggered, this, &FileMenu::requestOpenFolders);
+
+    fileMenu->addSeparator();
+
     auto* addFiles = new QAction(tr("Add &files…"), this);
     addFiles->setStatusTip(tr("Add the specified files to the current playlist"));
     auto* addFilesCommand = m_actionManager->registerAction(addFiles, Constants::Actions::AddFiles);

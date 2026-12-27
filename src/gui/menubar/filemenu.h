@@ -33,6 +33,8 @@ public:
 
 Q_SIGNALS:
     void requestExit();
+    void requestOpenFiles();
+    void requestOpenFolders();
     void requestAddFiles();
     void requestAddFolders();
     void requestAddStreamUrl();
