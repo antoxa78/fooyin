@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.17.0g] (2026-12-29)
+
+### Improvements
+
+- **Notifications**
+  - Show a compact media-control notification window on track changes with circular album art, title and artist, playback controls, and a volume slider.
+  - Keep circular artwork intact for non-square station icons and fall back to a disc/placeholder artwork when no cover is available.
+- **Radio Browser**
+  - Replace the save-search action in the Radio Browser filter bar and filter menu with **Save filter settings**, which persists selected Country, Language, Genre, Tag, Codec, and Bitrate filters.
+  - **Save filter settings** and **Reset filters** are available directly in the filter popup and filter-button context menu; reset also clears saved filter settings.
+
 ## [0.17.0f] (2026-12-29)
 
 ### Fixes

@@ -21,6 +21,7 @@
 
 #include "backends/freedesktopnotificationbackend.h"
 #include "backends/portalnotificationbackend.h"
+#include "backends/windownotificationbackend.h"
 #include "settings/notifypage.h"
 #include "settings/notifysettings.h"
 
@@ -263,7 +264,8 @@ void NotifyPlugin::initialiseNotificationBackends()
         return;
     }
 
-    m_backends = {new FreedesktopNotificationBackend(this), new PortalNotificationBackend(this)};
+    m_backends = {new WindowNotificationBackend(m_playerController, m_settings, this),
+                  new FreedesktopNotificationBackend(this), new PortalNotificationBackend(this)};
 
     for(int index{0}; std::cmp_less(index, m_backends.size()); ++index) {
         auto* backend = m_backends.at(index);

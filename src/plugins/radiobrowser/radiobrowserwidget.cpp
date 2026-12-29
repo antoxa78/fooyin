@@ -38,7 +38,6 @@
 #include <QGridLayout>
 #include <QGuiApplication>
 #include <QHideEvent>
-#include <QInputDialog>
 #include <QItemSelectionModel>
 #include <QJsonObject>
 #include <QJsonValue>
@@ -333,8 +332,6 @@ RadioBrowserWidget::RadioBrowserWidget(RadioBrowserController* controller, Actio
                      &RadioBrowserWidget::handleCategoriesChanged);
     QObject::connect(m_controller, &RadioBrowserController::categoriesFailed, this,
                      &RadioBrowserWidget::handleCategoriesFailed);
-    QObject::connect(m_controller, &RadioBrowserController::savedSearchesChanged, this,
-                     &RadioBrowserWidget::updateSavedSearchState);
     QObject::connect(m_controller, &RadioBrowserController::savedStationsChanged, m_model,
                      &RadioBrowserModel::setSavedStations);
     QObject::connect(m_controller, &RadioBrowserController::searchRequestActivated, this,
@@ -454,7 +451,6 @@ void RadioBrowserWidget::loadLayoutData(const QJsonObject& layout)
     };
 
     setFilterBarVisible(config.showFilterBar);
-    updateSavedSearchState();
 }
 
 void RadioBrowserWidget::finalise()
@@ -574,15 +570,12 @@ void RadioBrowserWidget::connectFilterBar(RadioSearch* filterBar)
 
     if(!m_filterBar) {
         updateFilterBarActionState();
-        updateSavedSearchState();
         return;
     }
 
     QObject::connect(m_filterBar, &RadioSearch::filterChanged, this, &RadioBrowserWidget::handleFilterChanged);
     QObject::connect(m_filterBar, &RadioSearch::categoryRetryRequested, m_controller,
                      &RadioBrowserController::fetchCategories);
-    QObject::connect(m_filterBar, &RadioSearch::saveSearchTriggered, this,
-                     &RadioBrowserWidget::handleSaveSearchTriggered);
     QObject::connect(m_filterBar, &RadioSearch::resetTriggered, this, &RadioBrowserWidget::resetFilters);
 
     updateFilterBarCategories();
@@ -966,7 +959,6 @@ void RadioBrowserWidget::handleCategoriesChanged(RadioCategoryType type, const R
     }
 
     updateFilterBarCategories();
-    updateSavedSearchState();
 }
 
 void RadioBrowserWidget::handleCategoriesFailed(RadioCategoryType type, const QString& error)
@@ -1056,16 +1048,6 @@ void RadioBrowserWidget::handleFilterChanged()
     scheduleFilterSearch();
 }
 
-void RadioBrowserWidget::handleSaveSearchTriggered()
-{
-    if(m_currentSavedSearch) {
-        showSavedSearchMenu();
-    }
-    else {
-        saveCurrentSearch();
-    }
-}
-
 void RadioBrowserWidget::updateActionState()
 {
     const RadioStationList stations = selectedStations();
@@ -1084,7 +1066,6 @@ void RadioBrowserWidget::scheduleFilterSearch()
         return;
     }
 
-    updateSavedSearchState();
     m_filterThrottler->throttle();
 }
 
@@ -1169,8 +1150,6 @@ void RadioBrowserWidget::applyFilterSearch(bool updateLatestSearch)
     else {
         m_controller->searchStations(request);
     }
-
-    updateSavedSearchState();
 }
 
 RadioSearchRequest RadioBrowserWidget::currentFilterRequest() const
@@ -1203,98 +1182,10 @@ void RadioBrowserWidget::setFilterRequest(const RadioSearchRequest& request)
     m_hideBroken        = request.hideBroken;
     m_config.hideBroken = m_hideBroken;
     m_controller->setHideBroken(m_hideBroken);
-    updateSavedSearchState();
 
     if(hideBrokenChanged) {
         Q_EMIT configChanged();
     }
-}
-
-void RadioBrowserWidget::updateSavedSearchState()
-{
-    const RadioSearchRequest request = currentFilterRequest();
-    m_currentSavedSearch             = m_controller->savedSearchForRequest(request);
-
-    if(m_filterBar) {
-        m_filterBar->setSaveSearchEnabled(!isDefaultSearchRequest(request) || m_currentSavedSearch.has_value());
-        m_filterBar->setSaveSearchToolTip(m_currentSavedSearch ? tr("Saved search") : tr("Save search"));
-        m_filterBar->setSaveSearchIcon(m_currentSavedSearch.has_value());
-    }
-}
-
-void RadioBrowserWidget::saveCurrentSearch()
-{
-    const RadioSearchRequest request = currentFilterRequest();
-    if(isDefaultSearchRequest(request)) {
-        return;
-    }
-
-    m_controller->saveSearch(defaultSearchName(request), request);
-}
-
-void RadioBrowserWidget::showSavedSearchMenu()
-{
-    if(!m_currentSavedSearch) {
-        return;
-    }
-
-    const RadioSavedSearch search{*m_currentSavedSearch};
-
-    auto* menu = new QMenu(this);
-    menu->setAttribute(Qt::WA_DeleteOnClose);
-    Utils::forwardMenuStatusTips(menu);
-
-    auto* titleAction = menu->addAction(tr("Saved as ‘%1’").arg(search.name));
-    titleAction->setEnabled(false);
-    menu->addSeparator();
-
-    auto* renameAction = menu->addAction(tr("Rename saved search…"));
-    renameAction->setStatusTip(tr("Rename the saved search"));
-    QObject::connect(renameAction, &QAction::triggered, this, [this, search] { renameSavedSearch(search); });
-
-    auto* removeAction = menu->addAction(tr("Remove saved search"));
-    removeAction->setStatusTip(tr("Remove the saved search"));
-    QObject::connect(removeAction, &QAction::triggered, this, [this, search] { removeSavedSearch(search); });
-
-    if(m_filterBar) {
-        menu->popup(m_filterBar->saveSearchMenuPosition());
-    }
-}
-
-void RadioBrowserWidget::renameSavedSearch(const RadioSavedSearch& search)
-{
-    bool accepted{false};
-    const QString name = QInputDialog::getText(this, tr("Rename Saved Search"), tr("Name") + u":"_s, QLineEdit::Normal,
-                                               search.name, &accepted)
-                             .trimmed();
-    if(accepted && !name.isEmpty()) {
-        m_controller->renameSearch(search.id, name);
-    }
-}
-
-void RadioBrowserWidget::removeSavedSearch(const RadioSavedSearch& search)
-{
-    m_controller->removeSearch(search.id);
-}
-
-QString RadioBrowserWidget::defaultSearchName(const RadioSearchRequest& request) const
-{
-    QStringList parts;
-
-    if(!request.text.trimmed().isEmpty()) {
-        parts.push_back(request.text.trimmed());
-    }
-    if(!request.countryCode.trimmed().isEmpty()) {
-        parts.push_back(m_filterBar ? m_filterBar->countryName(request.countryCode) : request.countryCode.trimmed());
-    }
-    if(!request.tag.trimmed().isEmpty()) {
-        parts.push_back(m_filterBar ? m_filterBar->tagName(request.tag) : request.tag.trimmed());
-    }
-    if(!request.codec.trimmed().isEmpty()) {
-        parts.push_back(request.codec.trimmed());
-    }
-
-    return parts.isEmpty() ? tr("Radio Search") : parts.join(u" "_s);
 }
 
 void RadioBrowserWidget::resetFilters()
@@ -1308,7 +1199,6 @@ void RadioBrowserWidget::resetFilters()
     }
 
     applyFilterSearch();
-    updateSavedSearchState();
 }
 
 void RadioBrowserWidget::setFilterBarVisible(bool visible, bool notify)
@@ -1332,8 +1222,6 @@ void RadioBrowserWidget::setFilterBarVisible(bool visible, bool notify)
 void RadioBrowserWidget::refreshThemeIcons()
 {
     Gui::setThemeIcon(m_saveStationsAction, Constants::Icons::Add);
-
-    updateSavedSearchState();
 
     if(m_filterBar) {
         m_filterBar->refreshThemeIcons();

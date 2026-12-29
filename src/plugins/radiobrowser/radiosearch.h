@@ -74,17 +74,12 @@ public:
     [[nodiscard]] QString countryName(const QString& countryCode) const;
     [[nodiscard]] QString tagName(const QString& tag) const;
 
-    void setSaveSearchEnabled(bool enabled);
-    void setSaveSearchToolTip(const QString& tooltip);
-    void setSaveSearchIcon(bool saved);
-    [[nodiscard]] QPoint saveSearchMenuPosition() const;
-
+    void saveFilterSettings();
     void refreshThemeIcons();
 
 Q_SIGNALS:
     void filterChanged();
     void categoryRetryRequested(Fooyin::RadioBrowser::RadioCategoryType type);
-    void saveSearchTriggered();
     void resetTriggered();
 
 private:
@@ -127,6 +122,7 @@ private:
 
     void populateGenreCombo();
     void populateTagCombo();
+    void loadFilterSettings();
 
     void setState(const FilterState& state, bool notify);
     void renderControlsFromState();
@@ -164,6 +160,7 @@ private:
     RadioCategoryList m_languageCategories;
     RadioCategoryList m_tagCategories;
     RadioCategoryList m_codecCategories;
+    SettingsManager* m_settings;
     MultiColumnComboBox* m_popupCountryCombo;
     MultiColumnComboBox* m_popupLanguageCombo;
     MultiColumnComboBox* m_popupGenreCombo;
@@ -173,11 +170,11 @@ private:
     QSpinBox* m_popupMaxBitrate;
     QWidget* m_popupBitrateWidget;
     ToolButton* m_filterButton;
-    ToolButton* m_saveSearchButton;
-    QAction* m_saveSearchAction;
+    ToolButton* m_saveFiltersButton;
+    QAction* m_saveFiltersAction;
     QAction* m_resetFiltersAction;
     QWidget* m_popupActions;
-    ToolButton* m_popupSaveSearchButton;
+    ToolButton* m_popupSaveFiltersButton;
     ToolButton* m_popupResetFiltersButton;
     QPointer<QWidget> m_pinnedFiltersWidget;
     QPointer<QHBoxLayout> m_pinnedFiltersLayout;
@@ -188,7 +185,6 @@ private:
     std::unordered_map<QString, QString> m_genreNames;
     std::unordered_map<QString, QString> m_tagNames;
 
-    bool m_savedSearch;
     bool m_showFilterButtonText;
     uint64_t m_tagPopulationGeneration;
 };

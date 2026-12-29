@@ -11,8 +11,14 @@ set(SOURCES
     backends/freedesktopnotificationbackend.h
     backends/portalnotificationbackend.cpp
     backends/portalnotificationbackend.h
+    backends/windownotificationbackend.cpp
+    backends/windownotificationbackend.h
+    notificationartwork.cpp
+    notificationartwork.h
     notificationbackend.cpp
     notificationbackend.h
+    notificationwindow.cpp
+    notificationwindow.h
     notifyplugin.cpp
     notifyplugin.h
     settings/notifypage.cpp

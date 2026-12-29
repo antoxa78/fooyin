@@ -26,6 +26,7 @@
 #include <gui/widgets/multicolumncombobox.h>
 #include <gui/widgets/toolbutton.h>
 #include <utils/async.h>
+#include <utils/settings/settingsmanager.h>
 #include <utils/stringcollator.h>
 #include <utils/utils.h>
 
@@ -43,6 +44,7 @@
 #include <QSpinBox>
 #include <QStandardItemModel>
 #include <QToolButton>
+#include <QToolTip>
 #include <QWidget>
 
 #include <unordered_set>
@@ -50,6 +52,7 @@
 using namespace Qt::StringLiterals;
 
 constexpr auto ShowFilterTextKey = "ShowFilterText"_L1;
+constexpr auto FilterSettingsKey = "RadioBrowser/FilterSettings"_L1;
 constexpr auto RetryCategoryData = "__radio_browser_retry_category__"_L1;
 constexpr int RetryCategoryRole  = Qt::UserRole + 1;
 
@@ -119,6 +122,7 @@ RadioSearch::RadioSearch(SettingsManager* settings, QWidget* parent)
     , m_codecCombo{nullptr}
     , m_minBitrate{nullptr}
     , m_maxBitrate{nullptr}
+    , m_settings{settings}
     , m_popupCountryCombo{new MultiColumnComboBox(this)}
     , m_popupLanguageCombo{new MultiColumnComboBox(this)}
     , m_popupGenreCombo{new MultiColumnComboBox(this)}
@@ -128,15 +132,14 @@ RadioSearch::RadioSearch(SettingsManager* settings, QWidget* parent)
     , m_popupMaxBitrate{new QSpinBox(this)}
     , m_popupBitrateWidget{new QWidget(this)}
     , m_filterButton{new ToolButton(settings, this)}
-    , m_saveSearchButton{new ToolButton(settings, this)}
-    , m_saveSearchAction{new QAction(this)}
+    , m_saveFiltersButton{new ToolButton(settings, this)}
+    , m_saveFiltersAction{new QAction(tr("Save filter settings"), this)}
     , m_resetFiltersAction{new QAction(tr("Reset filters"), this)}
     , m_popupActions{new QWidget(this)}
-    , m_popupSaveSearchButton{new ToolButton(settings, m_popupActions)}
+    , m_popupSaveFiltersButton{new ToolButton(settings, m_popupActions)}
     , m_popupResetFiltersButton{new ToolButton(settings, m_popupActions)}
     , m_filterPopup{new QFrame(this, Qt::Popup)}
     , m_popupFiltersLayout{new QGridLayout(m_filterPopup)}
-    , m_savedSearch{false}
     , m_showFilterButtonText{true}
     , m_tagPopulationGeneration{0}
 {
@@ -205,24 +208,24 @@ RadioSearch::RadioSearch(SettingsManager* settings, QWidget* parent)
     popupActionsLayout->setContentsMargins(0, 6, 0, 0);
     popupActionsLayout->setSpacing(4);
 
-    m_popupSaveSearchButton->setText(tr("Save search"));
-    m_popupSaveSearchButton->setToolTip(tr("Save search"));
-    m_popupSaveSearchButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    m_popupSaveSearchButton->setAutoRaise(true);
+    m_popupSaveFiltersButton->setText(tr("Save filter settings"));
+    m_popupSaveFiltersButton->setToolTip(tr("Save filter settings"));
+    m_popupSaveFiltersButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_popupSaveFiltersButton->setAutoRaise(true);
 
     m_popupResetFiltersButton->setText(tr("Reset filters"));
     m_popupResetFiltersButton->setToolTip(tr("Reset all filters"));
     m_popupResetFiltersButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_popupResetFiltersButton->setAutoRaise(true);
 
-    popupActionsLayout->addWidget(m_popupSaveSearchButton);
+    popupActionsLayout->addWidget(m_popupSaveFiltersButton);
     popupActionsLayout->addStretch();
     popupActionsLayout->addWidget(m_popupResetFiltersButton);
     m_popupFiltersLayout->addWidget(m_popupActions, static_cast<int>(FilterControl::Count), 0, 1, 4);
 
-    QObject::connect(m_popupSaveSearchButton, &QToolButton::clicked, this, [this] {
+    QObject::connect(m_popupSaveFiltersButton, &QToolButton::clicked, this, [this] {
         m_filterPopup->hide();
-        QMetaObject::invokeMethod(this, [this] { Q_EMIT saveSearchTriggered(); }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(this, &RadioSearch::saveFilterSettings, Qt::QueuedConnection);
     });
     QObject::connect(m_popupResetFiltersButton, &QToolButton::clicked, this, [this] {
         m_filterPopup->hide();
@@ -235,8 +238,10 @@ RadioSearch::RadioSearch(SettingsManager* settings, QWidget* parent)
     m_filterButton->setContextMenuPolicy(Qt::CustomContextMenu);
     m_mainLayout->addWidget(m_filterButton);
 
-    m_saveSearchButton->setDefaultAction(m_saveSearchAction);
-    m_mainLayout->addWidget(m_saveSearchButton);
+    m_saveFiltersAction->setToolTip(tr("Save filter settings"));
+    m_saveFiltersAction->setStatusTip(tr("Save the current filter settings"));
+    m_saveFiltersButton->setDefaultAction(m_saveFiltersAction);
+    m_mainLayout->addWidget(m_saveFiltersButton);
 
     auto* resetFilters = new ToolButton(settings, this);
     m_resetFiltersAction->setStatusTip(tr("Reset all filters"));
@@ -303,9 +308,10 @@ RadioSearch::RadioSearch(SettingsManager* settings, QWidget* parent)
     QObject::connect(m_filterButton, &QToolButton::clicked, this, &RadioSearch::showFilterPopup);
     QObject::connect(m_filterButton, &QWidget::customContextMenuRequested, this,
                      &RadioSearch::showFilterButtonContextMenu);
-    QObject::connect(m_saveSearchAction, &QAction::triggered, this, &RadioSearch::saveSearchTriggered);
+    QObject::connect(m_saveFiltersAction, &QAction::triggered, this, &RadioSearch::saveFilterSettings);
     QObject::connect(m_resetFiltersAction, &QAction::triggered, this, &RadioSearch::resetTriggered);
 
+    loadFilterSettings();
     updateFilterPlacement();
     updateFilterButton();
     refreshThemeIcons();
@@ -408,6 +414,7 @@ void RadioSearch::focusSearch()
 
 void RadioSearch::reset()
 {
+    m_settings->fileRemove(FilterSettingsKey);
     setState({}, false);
 }
 
@@ -492,36 +499,23 @@ QString RadioSearch::tagName(const QString& tag) const
     return names.join(u", "_s);
 }
 
-void RadioSearch::setSaveSearchEnabled(const bool enabled)
+void RadioSearch::saveFilterSettings()
 {
-    m_saveSearchAction->setEnabled(enabled);
-    if(m_popupSaveSearchButton) {
-        m_popupSaveSearchButton->setEnabled(enabled);
-    }
-}
+    QVariantMap settings;
+    settings[u"countryCode"_s] = m_state.countryCode;
+    settings[u"language"_s]    = m_state.language;
+    settings[u"genreTag"_s]    = m_state.genreTag;
+    settings[u"tag"_s]         = m_state.tag;
+    settings[u"codec"_s]       = m_state.codec;
+    settings[u"minBitrate"_s]  = m_state.minBitrate;
+    settings[u"maxBitrate"_s]  = m_state.maxBitrate;
 
-void RadioSearch::setSaveSearchToolTip(const QString& tooltip)
-{
-    m_saveSearchAction->setToolTip(tooltip);
-    m_saveSearchAction->setStatusTip(tooltip);
-    if(m_popupSaveSearchButton) {
-        m_popupSaveSearchButton->setText(tooltip);
-        m_popupSaveSearchButton->setToolTip(tooltip);
-    }
-}
+    m_settings->fileSet(FilterSettingsKey, settings);
 
-void RadioSearch::setSaveSearchIcon(const bool saved)
-{
-    m_savedSearch = saved;
-    Gui::setThemeIcon(m_saveSearchAction, saved ? Constants::Icons::Favorite : Constants::Icons::FavoriteOff);
-    if(m_popupSaveSearchButton) {
-        Gui::setThemeIcon(m_popupSaveSearchButton, saved ? Constants::Icons::Favorite : Constants::Icons::FavoriteOff);
+    if(m_saveFiltersButton) {
+        QToolTip::showText(m_saveFiltersButton->mapToGlobal(QPoint{0, m_saveFiltersButton->height()}),
+                           tr("Filter settings saved"), m_saveFiltersButton, {}, 1500);
     }
-}
-
-QPoint RadioSearch::saveSearchMenuPosition() const
-{
-    return m_saveSearchButton->mapToGlobal(QPoint{0, m_saveSearchButton->height()});
 }
 
 void RadioSearch::refreshThemeIcons()
@@ -533,11 +527,33 @@ void RadioSearch::refreshThemeIcons()
     }
 
     updateFilterClearButtons();
-    setSaveSearchIcon(m_savedSearch);
+    Gui::setThemeIcon(m_saveFiltersAction, "document-save");
+    if(m_popupSaveFiltersButton) {
+        Gui::setThemeIcon(m_popupSaveFiltersButton, "document-save");
+    }
     Gui::setThemeIcon(m_resetFiltersAction, Constants::Icons::Clear);
     if(m_popupResetFiltersButton) {
         Gui::setThemeIcon(m_popupResetFiltersButton, Constants::Icons::Clear);
     }
+}
+
+void RadioSearch::loadFilterSettings()
+{
+    const QVariantMap settings = m_settings->fileValue(FilterSettingsKey).toMap();
+    if(settings.isEmpty()) {
+        return;
+    }
+
+    FilterState state{m_state};
+    state.countryCode = settings.value(u"countryCode"_s).toString();
+    state.language    = settings.value(u"language"_s).toString();
+    state.genreTag    = settings.value(u"genreTag"_s).toString();
+    state.tag         = settings.value(u"tag"_s).toString();
+    state.codec       = settings.value(u"codec"_s).toString();
+    state.minBitrate  = settings.value(u"minBitrate"_s).toInt();
+    state.maxBitrate  = settings.value(u"maxBitrate"_s).toInt();
+
+    setState(state, false);
 }
 
 void RadioSearch::setCategories(MultiColumnComboBox* popupCombo, MultiColumnComboBox* pinnedCombo,
@@ -1152,13 +1168,10 @@ void RadioSearch::showFilterButtonContextMenu(const QPoint& pos)
     menu->setAttribute(Qt::WA_DeleteOnClose);
     Utils::forwardMenuStatusTips(menu);
 
-    const QString saveLabel = !m_saveSearchAction->toolTip().isEmpty()
-                                ? m_saveSearchAction->toolTip()
-                                : (m_savedSearch ? tr("Saved search") : tr("Save search"));
-    auto* saveSearchAction  = menu->addAction(m_saveSearchAction->icon(), saveLabel);
-    saveSearchAction->setEnabled(m_saveSearchAction->isEnabled());
-    saveSearchAction->setStatusTip(m_saveSearchAction->statusTip());
-    QObject::connect(saveSearchAction, &QAction::triggered, this, &RadioSearch::saveSearchTriggered,
+    auto* saveFiltersAction = menu->addAction(m_saveFiltersAction->icon(), m_saveFiltersAction->text());
+    saveFiltersAction->setEnabled(m_saveFiltersAction->isEnabled());
+    saveFiltersAction->setStatusTip(m_saveFiltersAction->statusTip());
+    QObject::connect(saveFiltersAction, &QAction::triggered, this, &RadioSearch::saveFilterSettings,
                      Qt::QueuedConnection);
 
     auto* resetFiltersAction = menu->addAction(m_resetFiltersAction->icon(), tr("Reset filters"));

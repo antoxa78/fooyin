@@ -167,7 +167,7 @@ private:
     void handleSearchFailed(const QString& query, const QString& error);
     void handleStationActionFailed(QObject* context, const RadioStation& station, const QString& error);
     void handleFilterChanged();
-    void handleSaveSearchTriggered();
+
     void updateActionState();
 
     void scheduleFilterSearch();
@@ -181,13 +181,6 @@ private:
 
     [[nodiscard]] RadioSearchRequest currentFilterRequest() const;
     void setFilterRequest(const RadioSearchRequest& request);
-
-    void updateSavedSearchState();
-    void saveCurrentSearch();
-    void showSavedSearchMenu();
-    void renameSavedSearch(const RadioSavedSearch& search);
-    void removeSavedSearch(const RadioSavedSearch& search);
-    [[nodiscard]] QString defaultSearchName(const RadioSearchRequest& request) const;
 
     void resetFilters();
     void setFilterBarVisible(bool visible, bool notify = true);
@@ -298,7 +291,6 @@ private:
     QString m_tagCategoryError;
     QString m_codecCategoryError;
     std::unordered_map<int, PendingTrackAction> m_pendingTrackActions;
-    std::optional<RadioSavedSearch> m_currentSavedSearch;
 };
 } // namespace RadioBrowser
 } // namespace Fooyin
