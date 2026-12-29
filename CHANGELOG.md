@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.17.0h] (2026-12-29)
+
+### Fixes
+
+- **Notifications**
+  - Respect the maximum album art size setting for the notification window artwork.
+  - Correctly show full volume when output volume control is disabled, and allow click-to-set volume adjustment when enabled.
+  - Include the previous-track control in the default notification playback controls.
+  - Show a close button when the notification timeout is set to zero so a persistent notification can be dismissed.
+
 ## [0.17.0g] (2026-12-29)
 
 ### Improvements

@@ -25,6 +25,7 @@
 #include <core/player/playercontroller.h>
 #include <gui/guiconstants.h>
 #include <gui/iconloader.h>
+#include <gui/widgets/slider.h>
 #include <utils/audioutils.h>
 #include <utils/settings/settingsmanager.h>
 
@@ -117,11 +118,11 @@ public:
         setAttribute(Qt::WA_TransparentForMouseEvents);
     }
 
-    void setCover(const QPixmap& cover)
+    void setCover(const QPixmap& cover, int maxSize)
     {
         m_artwork = {};
         if(!cover.isNull()) {
-            const QImage image = createNotificationArtwork(cover, 256);
+            const QImage image = createNotificationArtwork(cover, maxSize);
             if(!image.isNull()) {
                 m_artwork = QPixmap::fromImage(image);
             }
@@ -191,8 +192,9 @@ NotificationWindow::NotificationWindow(PlayerController* player, SettingsManager
     , m_previousButton{createControlButton(m_controlsWidget)}
     , m_playPauseButton{createControlButton(m_controlsWidget)}
     , m_nextButton{createControlButton(m_controlsWidget)}
+    , m_closeButton{new QToolButton(this)}
     , m_volumeIcon{new QLabel(this)}
-    , m_volumeSlider{new QSlider(Qt::Horizontal, this)}
+    , m_volumeSlider{new Slider(Qt::Horizontal, this)}
     , m_hideTimer{new QTimer(this)}
     , m_playPauseActionId{QString::fromLatin1(PlayPauseActionId)}
     , m_canGoPrevious{false}
@@ -235,6 +237,19 @@ NotificationWindow::NotificationWindow(PlayerController* player, SettingsManager
 
     m_previousButton->setIcon(symbolIcon(Constants::Icons::Prev));
     m_nextButton->setIcon(symbolIcon(Constants::Icons::Next));
+
+    m_closeButton->setFixedSize(20, 20);
+    m_closeButton->setIcon(symbolIcon(Constants::Icons::Close));
+    m_closeButton->setIconSize({10, 10});
+    m_closeButton->setCursor(Qt::PointingHandCursor);
+    m_closeButton->setFocusPolicy(Qt::NoFocus);
+    m_closeButton->setStyleSheet(
+        u"QToolButton { background-color: rgba(255, 255, 255, 24); border: 1px solid rgba(255, 255, 255, 18); "
+        "border-radius: 10px; }"
+        u"QToolButton:hover { background-color: rgba(255, 255, 255, 52); }"
+        u"QToolButton:pressed { background-color: rgba(255, 255, 255, 78); }"_s);
+    m_closeButton->hide();
+    QObject::connect(m_closeButton, &QToolButton::clicked, this, &NotificationWindow::reset);
 
     QObject::connect(m_previousButton, &QToolButton::clicked, this, [this] {
         reset();
@@ -302,10 +317,8 @@ NotificationWindow::NotificationWindow(PlayerController* player, SettingsManager
     }
     if(m_settings) {
         m_settings->subscribe<Settings::Core::OutputVolume>(this, [this](double volume) { updateVolume(volume); });
-        m_settings->subscribe<Settings::Core::VolumeControlEnabled>(this, [this](bool enabled) {
-            m_volumeSlider->setEnabled(enabled);
-            updateVolume(m_settings->value<Settings::Core::OutputVolume>());
-        });
+        m_settings->subscribe<Settings::Core::VolumeControlEnabled>(
+            this, [this](bool) { updateVolume(m_settings->value<Settings::Core::OutputVolume>()); });
         updateVolume(m_settings->value<Settings::Core::OutputVolume>());
     }
 
@@ -322,9 +335,17 @@ void NotificationWindow::showNotification(const NotificationRequest& request)
 {
     m_hideTimer->stop();
 
-    setElidedText(m_titleLabel, request.title);
-    setElidedText(m_artistLabel, request.body);
-    m_artwork->setCover(request.cover);
+    int timeout = request.timeoutMs;
+    if(timeout < 0) {
+        timeout = DefaultTimeout;
+    }
+    const bool persistent = timeout == 0;
+    const int textWidth    = LabelWidth - (persistent ? 28 : 4);
+
+    setElidedText(m_titleLabel, request.title, textWidth);
+    setElidedText(m_artistLabel, request.body, textWidth);
+    m_artwork->setCover(request.cover, request.maxAlbumArtSize);
+    m_closeButton->setVisible(persistent);
 
     m_playPauseActionId = QString::fromLatin1(PlayPauseActionId);
     m_canGoPrevious     = false;
@@ -350,6 +371,10 @@ void NotificationWindow::showNotification(const NotificationRequest& request)
     updatePlayState();
 
     adjustSize();
+    m_closeButton->move(width() - m_closeButton->width() - 6, 6);
+    if(persistent) {
+        m_closeButton->raise();
+    }
 
     const QScreen* targetScreen = QGuiApplication::screenAt(QCursor::pos());
     if(!targetScreen) {
@@ -363,10 +388,6 @@ void NotificationWindow::showNotification(const NotificationRequest& request)
     show();
     raise();
 
-    int timeout = request.timeoutMs;
-    if(timeout < 0) {
-        timeout = DefaultTimeout;
-    }
     if(timeout > 0) {
         m_hideTimer->start(timeout);
     }
@@ -399,21 +420,26 @@ void NotificationWindow::updatePlayState()
 
 void NotificationWindow::updateVolume(double volume)
 {
+    const bool enabled   = m_settings->value<Settings::Core::VolumeControlEnabled>();
     const double clamped = std::clamp(volume, 0.0, 1.0);
+    const double shown   = enabled ? clamped : 1.0;
     const int value      = static_cast<int>(
-        std::lround(Audio::volumeToPosition(clamped, Audio::VolumeCurve::LogarithmicDb) * m_volumeSlider->maximum()));
+        std::lround(Audio::volumeToPosition(shown, Audio::VolumeCurve::LogarithmicDb) * m_volumeSlider->maximum()));
 
     const QSignalBlocker blocker{m_volumeSlider};
     m_volumeSlider->setValue(value);
-    m_volumeSlider->setEnabled(m_settings->value<Settings::Core::VolumeControlEnabled>());
-    updateVolumeIcon(clamped);
+    m_volumeSlider->setEnabled(enabled);
+
+    const QString tooltip = enabled ? QString{} : tr("Volume control disabled");
+    m_volumeSlider->setToolTip(tooltip);
+    m_volumeIcon->setToolTip(tooltip);
+    updateVolumeIcon(shown);
 }
 
 void NotificationWindow::updateVolumeIcon(double volume)
 {
-    const bool enabled = m_settings->value<Settings::Core::VolumeControlEnabled>();
     QString iconName;
-    if(!enabled || volume <= 0.001) {
+    if(volume <= 0.001) {
         iconName = QString::fromLatin1(Constants::Icons::VolumeMute);
     }
     else if(volume >= 0.4) {
@@ -429,10 +455,10 @@ void NotificationWindow::updateVolumeIcon(double volume)
     m_volumeIcon->setPixmap(symbolIcon(iconName).pixmap(16, 16));
 }
 
-void NotificationWindow::setElidedText(QLabel* label, const QString& text)
+void NotificationWindow::setElidedText(QLabel* label, const QString& text, int maxWidth)
 {
     const QString singleLine = QString{text}.replace(u'\n', u' ').simplified();
-    const QString elided     = label->fontMetrics().elidedText(singleLine, Qt::ElideRight, LabelWidth - 4);
+    const QString elided     = label->fontMetrics().elidedText(singleLine, Qt::ElideRight, maxWidth);
     label->setText(elided);
 }
 } // namespace Fooyin::Notify

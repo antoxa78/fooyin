@@ -57,7 +57,7 @@ private:
     void updatePlayState();
     void updateVolume(double volume);
     void updateVolumeIcon(double volume);
-    void setElidedText(QLabel* label, const QString& text);
+    void setElidedText(QLabel* label, const QString& text, int maxWidth);
 
     PlayerController* m_player;
     SettingsManager* m_settings;
@@ -69,6 +69,7 @@ private:
     QToolButton* m_previousButton;
     QToolButton* m_playPauseButton;
     QToolButton* m_nextButton;
+    QToolButton* m_closeButton;
     QLabel* m_volumeIcon;
     QSlider* m_volumeSlider;
     QTimer* m_hideTimer;

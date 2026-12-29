@@ -51,7 +51,7 @@ enum class PlaybackControlFlag
     Previous  = 1 << 0,
     PlayPause = 1 << 1,
     Next      = 1 << 2,
-    Default   = PlayPause | Next
+    Default   = Previous | PlayPause | Next
 };
 Q_DECLARE_FLAGS(PlaybackControls, PlaybackControlFlag)
 Q_FLAG_NS(PlaybackControls)
