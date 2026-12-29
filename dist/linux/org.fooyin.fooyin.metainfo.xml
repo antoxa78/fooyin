@@ -62,6 +62,11 @@
         </screenshot>
     </screenshots>
     <releases>
+        <release version="0.17.0i" date="2026-12-29">
+            <description>
+                <p>Fixes the Debian package dependency metadata so Linux Mint Package Installer recognizes the installed libavcodec-extra62 package without proposing unrelated package changes.</p>
+            </description>
+        </release>
         <release version="0.17.0h" date="2026-12-29">
             <description>
                 <p>Fixes notification window artwork sizing, disabled volume display, default previous-track control, and dismissing zero-timeout notifications.</p>

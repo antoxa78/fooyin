@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.0i] (2026-12-29)
+
+### Fixes
+
+- **Linux package**
+  - Add `libavcodec-extra62` as an explicit alternative dependency so Linux Mint Package Installer recognizes the installed extra-codec package and no longer proposes replacing 4 other packages.
+
 ## [0.17.0h] (2026-12-29)
 
 ### Fixes
