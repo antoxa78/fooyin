@@ -41,9 +41,11 @@ This repository is a modified fork of upstream [fooyin/fooyin](https://github.co
 - **Standalone visualiser windows:** VU meter and spectrum analyzer windows are resizable, and the spectrum analyzer includes a mode with level hold.
 - **Layout updates:** Added a built-in Minimal layout, kept playlist tabs visible in Minimal, and fixed the library setup prompt background in Simple.
 - **File menu actions:** Added File → Open files… and Open folder…, with matching `openfiles` and `openfolders` script commands.
-- **Linux release package:** The Ubuntu 26.04 / Linux Mint 27 amd64 package includes the full Linux plugin set (including Radio Browser and Lyrics) and declares the runtime dependencies needed to launch and use it.
+- **Radio Browser polish:** Added standard window controls, a cleaner window layout with tab icons and a My Stations action bar, filter-menu save/reset actions, and `Ctrl+F` search focusing.
+- **Track notifications:** Station icons and album art are composed into rounded, aspect-preserving artwork tiles and shown as compact notification icons.
+- **Linux release package:** The Ubuntu 26.04 / Linux Mint 27 amd64 package includes the full Linux plugin set (including Radio Browser, Notifications, and Lyrics) and declares the runtime dependencies needed to launch and use it.
 
-The [v0.17.0d release](https://github.com/antoxa78/fooyin/releases/tag/v0.17.0d) provides the matching source and Debian package. See [CHANGELOG.md](CHANGELOG.md) for release notes.
+The [v0.17.0e release](https://github.com/antoxa78/fooyin/releases/tag/v0.17.0e) provides the matching source and Debian package. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 <table>
   <tr>

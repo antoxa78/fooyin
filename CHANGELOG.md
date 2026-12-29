@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.17.0e] (2026-12-29)
+
+### Improvements
+
+- **Notifications**
+  - Render album art and station icons into rounded, aspect-preserving square artwork tiles.
+  - Use compact artwork icons for notifications so station icons are no longer stretched and messages stay smaller.
+- **Radio Browser**
+  - Add **Save search** and **Reset filters** options to the filter menu.
+  - Polish the Radio Browser window with tab icons, consistent spacing, a My Stations action bar, centered startup placement, and focused controls.
+  - Added `Ctrl+F` to jump to the search field and added application icons and standard window controls to Radio Browser dialogs.
+
 ## [0.17.0d] (2026-12-27)
 
 - Separate Player Controls and the main visualisation with visible resize dividers.

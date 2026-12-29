@@ -60,6 +60,7 @@ public:
     [[nodiscard]] RadioSearchRequest request(bool hideBroken) const;
     void setRequest(const RadioSearchRequest& request);
     void setSearchText(const QString& text);
+    void focusSearch();
     void reset();
 
     void setCountryCategories(const RadioCategoryList& categories);

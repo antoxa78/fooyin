@@ -502,6 +502,11 @@ void RadioBrowserWidget::hideFilterBar()
     setFilterBarVisible(false);
 }
 
+void RadioBrowserWidget::focusStations()
+{
+    m_resultsView->setFocus(Qt::OtherFocusReason);
+}
+
 void RadioBrowserWidget::setFilterBarAllowed(bool allowed)
 {
     if(allowed) {

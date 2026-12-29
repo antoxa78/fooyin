@@ -87,6 +87,11 @@ public:
     void setFilterBarToggleAllowed(bool allowed);
     void setApplySearchOnLoad(bool enabled);
     void connectFilterBar(RadioSearch* filterBar);
+    void focusStations();
+
+    void addCustomStation();
+    void importSavedStations();
+    void exportSavedStations();
 
     struct ConfigData
     {
@@ -201,10 +206,7 @@ private:
 
     void saveSelectedStation();
     void removeSelectedStations();
-    void addCustomStation();
     void editSelectedStation();
-    void importSavedStations();
-    void exportSavedStations();
 
     void handleDoubleClick(const QModelIndex& index);
     void handleMiddleClick(const QModelIndex& index);

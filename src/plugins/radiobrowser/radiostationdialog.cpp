@@ -23,6 +23,7 @@
 #include "radiobrowserutils.h"
 #include "radioiconprovider.h"
 
+#include <gui/iconloader.h>
 #include <gui/widgets/clickablelabel.h>
 
 #include <QDialogButtonBox>
@@ -133,6 +134,7 @@ RadioStationDialog::RadioStationDialog(RadioBrowserController* controller, const
 
 void RadioStationDialog::initialise()
 {
+    setWindowIcon(Gui::applicationIcon());
     switch(m_mode) {
         case Mode::Add:
             setWindowTitle(tr("Add Custom Station"));

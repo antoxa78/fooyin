@@ -27,6 +27,7 @@
 #include <gui/widgets/toolbutton.h>
 #include <utils/async.h>
 #include <utils/stringcollator.h>
+#include <utils/utils.h>
 
 #include <QAction>
 #include <QComboBox>
@@ -366,6 +367,11 @@ void RadioSearch::setSearchText(const QString& text)
     auto state{m_state};
     state.searchText = text;
     setState(state, false);
+}
+
+void RadioSearch::focusSearch()
+{
+    m_searchEdit->setFocus(Qt::OtherFocusReason);
 }
 
 void RadioSearch::reset()
@@ -1087,6 +1093,22 @@ void RadioSearch::showFilterButtonContextMenu(const QPoint& pos)
 {
     auto* menu = new QMenu(this);
     menu->setAttribute(Qt::WA_DeleteOnClose);
+    Utils::forwardMenuStatusTips(menu);
+
+    const QString saveLabel = !m_saveSearchAction->toolTip().isEmpty()
+                                ? m_saveSearchAction->toolTip()
+                                : (m_savedSearch ? tr("Saved search") : tr("Save search"));
+    auto* saveSearchAction  = menu->addAction(m_saveSearchAction->icon(), saveLabel);
+    saveSearchAction->setEnabled(m_saveSearchAction->isEnabled());
+    saveSearchAction->setStatusTip(m_saveSearchAction->statusTip());
+    QObject::connect(saveSearchAction, &QAction::triggered, this, &RadioSearch::saveSearchTriggered,
+                     Qt::QueuedConnection);
+
+    auto* resetFiltersAction = menu->addAction(m_resetFiltersAction->icon(), tr("Reset filters"));
+    resetFiltersAction->setStatusTip(m_resetFiltersAction->statusTip());
+    QObject::connect(resetFiltersAction, &QAction::triggered, this, &RadioSearch::resetTriggered);
+
+    menu->addSeparator();
 
     auto* showLabelAction = new QAction(tr("Show label"), menu);
     showLabelAction->setCheckable(true);

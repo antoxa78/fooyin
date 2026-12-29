@@ -23,6 +23,7 @@
 
 #include <memory>
 
+class QShowEvent;
 class QTabWidget;
 
 namespace Fooyin {
@@ -54,9 +55,13 @@ public:
 
     void done(int value) override;
 
+protected:
+    void showEvent(QShowEvent* event) override;
+
 private:
     void saveState();
     void loadState();
+    void focusCurrentPage();
 
     SettingsManager* m_settings;
     QTabWidget* m_tabs;
@@ -65,6 +70,8 @@ private:
     RadioBrowserController* m_savedStationsController;
     RadioBrowserWidget* m_searchWidget;
     RadioBrowserWidget* m_savedStationsWidget;
+    bool m_initialShow;
+    bool m_geometryRestored;
 };
 } // namespace RadioBrowser
 } // namespace Fooyin
