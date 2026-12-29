@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.17.0f] (2026-12-29)
+
+### Fixes
+
+- **Radio Browser**
+  - Show **Save search** and **Reset filters** directly in the filter popup, alongside the filter-button context menu.
+  - Keep the filter popup within the screen edges when opened near the right or bottom edge of the window.
+- **Notifications**
+  - Generate polished placeholder artwork when a track or station has no cover image, so notification icons are always present and consistent.
+
 ## [0.17.0e] (2026-12-29)
 
 ### Improvements

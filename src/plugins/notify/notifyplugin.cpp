@@ -28,7 +28,11 @@
 #include <core/player/playercontroller.h>
 #include <utils/settings/settingsmanager.h>
 
+#include <QColor>
 #include <QDBusMetaType>
+#include <QFont>
+#include <QLinearGradient>
+#include <QPainter>
 #include <QPixmap>
 
 using namespace Qt::StringLiterals;
@@ -36,6 +40,71 @@ using namespace Qt::StringLiterals;
 constexpr auto PreviousActionId  = "previous";
 constexpr auto PlayPauseActionId = "play-pause";
 constexpr auto NextActionId      = "next";
+
+namespace {
+QPixmap placeholderCover(const Fooyin::Track& track)
+{
+    QString name = track.title().trimmed();
+    if(name.isEmpty()) {
+        name = track.artist();
+    }
+    if(name.isEmpty()) {
+        name = track.effectiveTitle();
+    }
+    if(name.isEmpty()) {
+        name = track.filename();
+    }
+
+    QString initials;
+    bool inWord{false};
+    for(const QChar ch : name) {
+        if(!ch.isLetterOrNumber()) {
+            inWord = false;
+            continue;
+        }
+        if(!inWord) {
+            initials += ch.toUpper();
+            if(initials.size() >= 2) {
+                break;
+            }
+        }
+        inWord = true;
+    }
+    if(initials.isEmpty()) {
+        initials = u"R"_s;
+    }
+
+    uint hue{0};
+    for(const QChar ch : name) {
+        hue = ((hue * 31U) + ch.unicode()) % 360U;
+    }
+
+    const QColor base = QColor::fromHsv(static_cast<int>(hue), 145, 205);
+    const QColor dark = base.darker(135);
+
+    constexpr int Size = 256;
+    QPixmap pixmap{Size, Size};
+    pixmap.fill(Qt::transparent);
+
+    QPainter painter{&pixmap};
+    painter.setRenderHint(QPainter::Antialiasing);
+
+    QLinearGradient gradient{0, 0, 0, Size};
+    gradient.setColorAt(0.0, base.lighter(110));
+    gradient.setColorAt(1.0, dark);
+    painter.fillRect(pixmap.rect(), gradient);
+
+    QFont font = painter.font();
+    font.setBold(true);
+    font.setPixelSize(Size * 0.38);
+    painter.setFont(font);
+    painter.setPen(QColor{255, 255, 255, 235});
+    painter.drawText(pixmap.rect(), Qt::AlignCenter, initials);
+    painter.end();
+
+    return pixmap;
+}
+} // namespace
 
 namespace Fooyin::Notify {
 NotifyPlugin::NotifyPlugin()
@@ -127,7 +196,7 @@ void NotifyPlugin::trackChanged(const Track& track)
     m_coverProvider->trackCoverFull(track, Track::Cover::Front)
         .then(this, [this, loadGeneration = m_notificationGeneration, track](const QPixmap& cover) {
             if(loadGeneration == m_notificationGeneration && m_settings->value<Settings::Notify::Enabled>()) {
-                showNotification(track, cover);
+                showNotification(track, cover.isNull() ? placeholderCover(track) : cover);
             }
         });
 }

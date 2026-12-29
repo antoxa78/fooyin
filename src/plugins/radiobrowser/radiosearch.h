@@ -176,6 +176,9 @@ private:
     ToolButton* m_saveSearchButton;
     QAction* m_saveSearchAction;
     QAction* m_resetFiltersAction;
+    QWidget* m_popupActions;
+    ToolButton* m_popupSaveSearchButton;
+    ToolButton* m_popupResetFiltersButton;
     QPointer<QWidget> m_pinnedFiltersWidget;
     QPointer<QHBoxLayout> m_pinnedFiltersLayout;
     QFrame* m_filterPopup;

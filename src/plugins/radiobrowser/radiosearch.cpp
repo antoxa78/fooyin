@@ -38,6 +38,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QScreen>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStandardItemModel>
@@ -130,6 +131,9 @@ RadioSearch::RadioSearch(SettingsManager* settings, QWidget* parent)
     , m_saveSearchButton{new ToolButton(settings, this)}
     , m_saveSearchAction{new QAction(this)}
     , m_resetFiltersAction{new QAction(tr("Reset filters"), this)}
+    , m_popupActions{new QWidget(this)}
+    , m_popupSaveSearchButton{new ToolButton(settings, m_popupActions)}
+    , m_popupResetFiltersButton{new ToolButton(settings, m_popupActions)}
     , m_filterPopup{new QFrame(this, Qt::Popup)}
     , m_popupFiltersLayout{new QGridLayout(m_filterPopup)}
     , m_savedSearch{false}
@@ -196,6 +200,34 @@ RadioSearch::RadioSearch(SettingsManager* settings, QWidget* parent)
     setupFilterGroup(FilterControl::Tag, tr("Tag"));
     setupFilterGroup(FilterControl::Codec, tr("Codec"));
     setupFilterGroup(FilterControl::Bitrate, tr("Bitrate"));
+
+    auto* popupActionsLayout = new QHBoxLayout(m_popupActions);
+    popupActionsLayout->setContentsMargins(0, 6, 0, 0);
+    popupActionsLayout->setSpacing(4);
+
+    m_popupSaveSearchButton->setText(tr("Save search"));
+    m_popupSaveSearchButton->setToolTip(tr("Save search"));
+    m_popupSaveSearchButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_popupSaveSearchButton->setAutoRaise(true);
+
+    m_popupResetFiltersButton->setText(tr("Reset filters"));
+    m_popupResetFiltersButton->setToolTip(tr("Reset all filters"));
+    m_popupResetFiltersButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_popupResetFiltersButton->setAutoRaise(true);
+
+    popupActionsLayout->addWidget(m_popupSaveSearchButton);
+    popupActionsLayout->addStretch();
+    popupActionsLayout->addWidget(m_popupResetFiltersButton);
+    m_popupFiltersLayout->addWidget(m_popupActions, static_cast<int>(FilterControl::Count), 0, 1, 4);
+
+    QObject::connect(m_popupSaveSearchButton, &QToolButton::clicked, this, [this] {
+        m_filterPopup->hide();
+        QMetaObject::invokeMethod(this, [this] { Q_EMIT saveSearchTriggered(); }, Qt::QueuedConnection);
+    });
+    QObject::connect(m_popupResetFiltersButton, &QToolButton::clicked, this, [this] {
+        m_filterPopup->hide();
+        QMetaObject::invokeMethod(this, [this] { Q_EMIT resetTriggered(); }, Qt::QueuedConnection);
+    });
 
     m_filterButton->setText(tr("Filters"));
     m_filterButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -463,18 +495,28 @@ QString RadioSearch::tagName(const QString& tag) const
 void RadioSearch::setSaveSearchEnabled(const bool enabled)
 {
     m_saveSearchAction->setEnabled(enabled);
+    if(m_popupSaveSearchButton) {
+        m_popupSaveSearchButton->setEnabled(enabled);
+    }
 }
 
 void RadioSearch::setSaveSearchToolTip(const QString& tooltip)
 {
     m_saveSearchAction->setToolTip(tooltip);
     m_saveSearchAction->setStatusTip(tooltip);
+    if(m_popupSaveSearchButton) {
+        m_popupSaveSearchButton->setText(tooltip);
+        m_popupSaveSearchButton->setToolTip(tooltip);
+    }
 }
 
 void RadioSearch::setSaveSearchIcon(const bool saved)
 {
     m_savedSearch = saved;
     Gui::setThemeIcon(m_saveSearchAction, saved ? Constants::Icons::Favorite : Constants::Icons::FavoriteOff);
+    if(m_popupSaveSearchButton) {
+        Gui::setThemeIcon(m_popupSaveSearchButton, saved ? Constants::Icons::Favorite : Constants::Icons::FavoriteOff);
+    }
 }
 
 QPoint RadioSearch::saveSearchMenuPosition() const
@@ -493,6 +535,9 @@ void RadioSearch::refreshThemeIcons()
     updateFilterClearButtons();
     setSaveSearchIcon(m_savedSearch);
     Gui::setThemeIcon(m_resetFiltersAction, Constants::Icons::Clear);
+    if(m_popupResetFiltersButton) {
+        Gui::setThemeIcon(m_popupResetFiltersButton, Constants::Icons::Clear);
+    }
 }
 
 void RadioSearch::setCategories(MultiColumnComboBox* popupCombo, MultiColumnComboBox* pinnedCombo,
@@ -1085,7 +1130,19 @@ void RadioSearch::showFilterPopup()
 
     m_filterPopup->adjustSize();
     const QPoint popupPosition = m_filterButton->mapToGlobal(QPoint{0, m_filterButton->height()});
-    m_filterPopup->move(popupPosition);
+
+    int popupX = popupPosition.x();
+    int popupY = popupPosition.y();
+    if(const QScreen* searchScreen = screen()) {
+        const QRect available = searchScreen->availableGeometry();
+        popupX = std::clamp(popupX, available.left(),
+                            std::max(available.left(), available.right() - m_filterPopup->width() + 1));
+        if(popupY + m_filterPopup->height() - 1 > available.bottom()) {
+            popupY = std::max(available.top(), m_filterButton->mapToGlobal(QPoint{0, 0}).y() - m_filterPopup->height());
+        }
+    }
+
+    m_filterPopup->move(popupX, popupY);
     m_filterPopup->show();
 }
 
