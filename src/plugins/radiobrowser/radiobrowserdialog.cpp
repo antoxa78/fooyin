@@ -35,6 +35,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeySequence>
+#include <QLabel>
 #include <QScreen>
 #include <QShortcut>
 #include <QShowEvent>
@@ -128,10 +129,19 @@ RadioBrowserDialog::RadioBrowserDialog(std::shared_ptr<NetworkAccessManager> net
                          exportButton->setEnabled(!m_savedStationsController->savedStations().empty());
                      });
 
+    auto* stationCount = new QLabel(savedStationsPage);
+    const auto updateStationCount = [this, stationCount] {
+        stationCount->setText(tr("Saved: %L1").arg(m_savedStationsController->savedStations().size()));
+    };
+    updateStationCount();
+    QObject::connect(m_savedStationsController, &RadioBrowserController::savedStationsChanged, stationCount,
+                     updateStationCount);
     savedStationsToolbar->addWidget(addStationButton);
+    savedStationsToolbar->addStretch();
+    savedStationsToolbar->addWidget(stationCount);
+    savedStationsToolbar->addSpacing(12);
     savedStationsToolbar->addWidget(importButton);
     savedStationsToolbar->addWidget(exportButton);
-    savedStationsToolbar->addStretch();
 
     savedStationsPageLayout->addLayout(savedStationsToolbar);
     savedStationsPageLayout->addWidget(m_savedStationsWidget, 1);

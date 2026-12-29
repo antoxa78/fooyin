@@ -51,6 +51,8 @@ Q_SIGNALS:
     void actionInvoked(const QString& actionKey);
 
 protected:
+    void enterEvent(QEnterEvent* event) override;
+    void leaveEvent(QEvent* event) override;
     void paintEvent(QPaintEvent* event) override;
 
 private:
@@ -73,6 +75,7 @@ private:
     QLabel* m_volumeIcon;
     QSlider* m_volumeSlider;
     QTimer* m_hideTimer;
+    int m_timeoutMs{0};
     QString m_playPauseActionId;
     bool m_canGoPrevious;
     bool m_canGoNext;

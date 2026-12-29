@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.17.0j] (2026-12-29)
+
+- **Radio Browser:** Highlight active filters, list their values on hover, separate save and reset actions, and show the saved station count.
+- **Notifications:** Keep controls available on hover and during volume adjustments. Add a dismiss button to timed notifications, keep the panel open on play/pause, and show truncated track details on hover.
+
 ## [0.17.0i] (2026-12-29)
 
 ### Fixes

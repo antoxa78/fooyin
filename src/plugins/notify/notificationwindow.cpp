@@ -213,6 +213,7 @@ NotificationWindow::NotificationWindow(PlayerController* player, SettingsManager
     titleFont.setPixelSize(16);
     titleFont.setBold(true);
     m_titleLabel->setFont(titleFont);
+    m_titleLabel->setTextFormat(Qt::PlainText);
     m_titleLabel->setAlignment(Qt::AlignCenter);
     m_titleLabel->setFixedWidth(LabelWidth);
     m_titleLabel->setFixedHeight(22);
@@ -221,6 +222,7 @@ NotificationWindow::NotificationWindow(PlayerController* player, SettingsManager
     QFont artistFont = m_artistLabel->font();
     artistFont.setPixelSize(12);
     m_artistLabel->setFont(artistFont);
+    m_artistLabel->setTextFormat(Qt::PlainText);
     m_artistLabel->setAlignment(Qt::AlignCenter);
     m_artistLabel->setFixedWidth(LabelWidth);
     m_artistLabel->setFixedHeight(18);
@@ -237,6 +239,9 @@ NotificationWindow::NotificationWindow(PlayerController* player, SettingsManager
 
     m_previousButton->setIcon(symbolIcon(Constants::Icons::Prev));
     m_nextButton->setIcon(symbolIcon(Constants::Icons::Next));
+    m_previousButton->setToolTip(tr("Previous track"));
+    m_nextButton->setToolTip(tr("Next track"));
+    m_closeButton->setToolTip(tr("Dismiss notification"));
 
     m_closeButton->setFixedSize(20, 20);
     m_closeButton->setIcon(symbolIcon(Constants::Icons::Close));
@@ -256,7 +261,6 @@ NotificationWindow::NotificationWindow(PlayerController* player, SettingsManager
         Q_EMIT actionInvoked(QString::fromLatin1(PreviousActionId));
     });
     QObject::connect(m_playPauseButton, &QToolButton::clicked, this, [this] {
-        reset();
         Q_EMIT actionInvoked(m_playPauseActionId);
     });
     QObject::connect(m_nextButton, &QToolButton::clicked, this, [this] {
@@ -268,6 +272,13 @@ NotificationWindow::NotificationWindow(PlayerController* player, SettingsManager
     m_volumeIcon->setAlignment(Qt::AlignCenter);
 
     m_volumeSlider->setRange(0, 1000);
+    m_volumeSlider->setAccessibleName(tr("Volume"));
+    QObject::connect(m_volumeSlider, &QSlider::sliderPressed, m_hideTimer, &QTimer::stop);
+    QObject::connect(m_volumeSlider, &QSlider::sliderReleased, this, [this] {
+        if(m_timeoutMs > 0 && !underMouse() && isVisible()) {
+            m_hideTimer->start(m_timeoutMs);
+        }
+    });
     m_volumeSlider->setFocusPolicy(Qt::NoFocus);
     m_volumeSlider->setFixedHeight(20);
     m_volumeSlider->setCursor(Qt::PointingHandCursor);
@@ -335,17 +346,12 @@ void NotificationWindow::showNotification(const NotificationRequest& request)
 {
     m_hideTimer->stop();
 
-    int timeout = request.timeoutMs;
-    if(timeout < 0) {
-        timeout = DefaultTimeout;
-    }
-    const bool persistent = timeout == 0;
-    const int textWidth    = LabelWidth - (persistent ? 28 : 4);
-
-    setElidedText(m_titleLabel, request.title, textWidth);
-    setElidedText(m_artistLabel, request.body, textWidth);
+    m_timeoutMs = request.timeoutMs < 0 ? DefaultTimeout : request.timeoutMs;
+    setElidedText(m_titleLabel, request.title, LabelWidth - 32);
+    setElidedText(m_artistLabel, request.body, LabelWidth - 4);
+    m_artistLabel->setVisible(!request.body.trimmed().isEmpty());
     m_artwork->setCover(request.cover, request.maxAlbumArtSize);
-    m_closeButton->setVisible(persistent);
+    m_closeButton->show();
 
     m_playPauseActionId = QString::fromLatin1(PlayPauseActionId);
     m_canGoPrevious     = false;
@@ -372,9 +378,7 @@ void NotificationWindow::showNotification(const NotificationRequest& request)
 
     adjustSize();
     m_closeButton->move(width() - m_closeButton->width() - 6, 6);
-    if(persistent) {
-        m_closeButton->raise();
-    }
+    m_closeButton->raise();
 
     const QScreen* targetScreen = QGuiApplication::screenAt(QCursor::pos());
     if(!targetScreen) {
@@ -388,13 +392,28 @@ void NotificationWindow::showNotification(const NotificationRequest& request)
     show();
     raise();
 
-    if(timeout > 0) {
-        m_hideTimer->start(timeout);
+    if(m_timeoutMs > 0 && !underMouse() && !m_volumeSlider->isSliderDown()) {
+        m_hideTimer->start(m_timeoutMs);
+    }
+}
+
+void NotificationWindow::enterEvent(QEnterEvent* event)
+{
+    m_hideTimer->stop();
+    QWidget::enterEvent(event);
+}
+
+void NotificationWindow::leaveEvent(QEvent* event)
+{
+    QWidget::leaveEvent(event);
+    if(m_timeoutMs > 0 && !m_volumeSlider->isSliderDown() && isVisible()) {
+        m_hideTimer->start(m_timeoutMs);
     }
 }
 
 void NotificationWindow::reset()
 {
+    m_timeoutMs = 0;
     m_hideTimer->stop();
     hide();
 }
@@ -416,6 +435,7 @@ void NotificationWindow::updatePlayState()
 {
     const bool playing = m_player && m_player->playState() == Player::PlayState::Playing;
     m_playPauseButton->setIcon(symbolIcon(playing ? Constants::Icons::Pause : Constants::Icons::Play));
+    m_playPauseButton->setToolTip(playing ? tr("Pause") : tr("Play"));
 }
 
 void NotificationWindow::updateVolume(double volume)
@@ -430,7 +450,7 @@ void NotificationWindow::updateVolume(double volume)
     m_volumeSlider->setValue(value);
     m_volumeSlider->setEnabled(enabled);
 
-    const QString tooltip = enabled ? QString{} : tr("Volume control disabled");
+    const QString tooltip = enabled ? tr("Volume: %1%").arg(qRound(shown * 100)) : tr("Volume control disabled");
     m_volumeSlider->setToolTip(tooltip);
     m_volumeIcon->setToolTip(tooltip);
     updateVolumeIcon(shown);
@@ -460,5 +480,6 @@ void NotificationWindow::setElidedText(QLabel* label, const QString& text, int m
     const QString singleLine = QString{text}.replace(u'\n', u' ').simplified();
     const QString elided     = label->fontMetrics().elidedText(singleLine, Qt::ElideRight, maxWidth);
     label->setText(elided);
+    label->setToolTip(elided == singleLine ? QString{} : singleLine.toHtmlEscaped());
 }
 } // namespace Fooyin::Notify

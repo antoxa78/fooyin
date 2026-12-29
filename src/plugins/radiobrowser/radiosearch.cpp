@@ -144,9 +144,22 @@ RadioSearch::RadioSearch(SettingsManager* settings, QWidget* parent)
     , m_tagPopulationGeneration{0}
 {
     m_mainLayout->setContentsMargins({});
+    m_mainLayout->setSpacing(6);
+    m_filterPopup->setFrameShape(QFrame::StyledPanel);
+    m_popupFiltersLayout->setContentsMargins(14, 12, 14, 12);
+    m_popupFiltersLayout->setHorizontalSpacing(8);
+    m_popupFiltersLayout->setVerticalSpacing(8);
+    m_popupFiltersLayout->setColumnStretch(1, 1);
+    auto* heading = new QLabel(tr("Station filters"), m_filterPopup);
+    auto headingFont = heading->font();
+    headingFont.setBold(true);
+    heading->setFont(headingFont);
+    m_popupFiltersLayout->addWidget(heading, 0, 0, 1, 4);
 
     m_searchEdit->setClearButtonEnabled(true);
     m_searchEdit->setPlaceholderText(tr("Search stations"));
+    m_searchEdit->setAccessibleName(tr("Search stations"));
+    m_searchEdit->setMinimumHeight(30);
     m_mainLayout->addWidget(m_searchEdit, 1);
 
     m_popupCountryCombo->addItem(tr("Any country"), QString{});
@@ -169,11 +182,15 @@ RadioSearch::RadioSearch(SettingsManager* settings, QWidget* parent)
     m_popupMinBitrate->setSingleStep(32);
     m_popupMinBitrate->setSuffix(u" kbps"_s);
     m_popupMinBitrate->setSpecialValueText(tr("Min"));
+    m_popupMinBitrate->setAccessibleName(tr("Minimum bitrate"));
+    m_popupMinBitrate->setToolTip(tr("Minimum bitrate"));
 
     m_popupMaxBitrate->setRange(0, 1000);
     m_popupMaxBitrate->setSingleStep(32);
     m_popupMaxBitrate->setSuffix(u" kbps"_s);
     m_popupMaxBitrate->setSpecialValueText(tr("Max"));
+    m_popupMaxBitrate->setAccessibleName(tr("Maximum bitrate"));
+    m_popupMaxBitrate->setToolTip(tr("Maximum bitrate"));
 
     auto* popupBitrateLayout = new QHBoxLayout(m_popupBitrateWidget);
     popupBitrateLayout->setContentsMargins({});
@@ -186,9 +203,11 @@ RadioSearch::RadioSearch(SettingsManager* settings, QWidget* parent)
         group.label = new QLabel(label + u":"_s, m_filterPopup);
 
         group.clearButton = new ToolButton(settings, m_filterPopup);
+        group.clearButton->setAccessibleName(tr("Clear %1").arg(label));
         group.clearButton->setToolTip(tr("Clear filter"));
 
         group.pinButton = new ToolButton(settings, m_filterPopup);
+        group.pinButton->setAccessibleName(tr("Pin %1 to bar").arg(label));
         group.pinButton->setCheckable(true);
         group.pinButton->setToolTip(tr("Pin filter to bar"));
 
@@ -205,23 +224,28 @@ RadioSearch::RadioSearch(SettingsManager* settings, QWidget* parent)
     setupFilterGroup(FilterControl::Bitrate, tr("Bitrate"));
 
     auto* popupActionsLayout = new QHBoxLayout(m_popupActions);
-    popupActionsLayout->setContentsMargins(0, 6, 0, 0);
+    popupActionsLayout->setContentsMargins(0, 0, 0, 0);
     popupActionsLayout->setSpacing(4);
 
     m_popupSaveFiltersButton->setText(tr("Save filter settings"));
-    m_popupSaveFiltersButton->setToolTip(tr("Save filter settings"));
+    m_popupSaveFiltersButton->setToolTip(tr("Restore these filters next time. Search text is excluded."));
     m_popupSaveFiltersButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    m_popupSaveFiltersButton->setAutoRaise(true);
+    m_popupSaveFiltersButton->setAutoRaise(false);
 
     m_popupResetFiltersButton->setText(tr("Reset filters"));
-    m_popupResetFiltersButton->setToolTip(tr("Reset all filters"));
+    m_popupResetFiltersButton->setToolTip(tr("Clear the search, active filters and saved filter settings"));
     m_popupResetFiltersButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_popupResetFiltersButton->setAutoRaise(true);
 
-    popupActionsLayout->addWidget(m_popupSaveFiltersButton);
-    popupActionsLayout->addStretch();
     popupActionsLayout->addWidget(m_popupResetFiltersButton);
-    m_popupFiltersLayout->addWidget(m_popupActions, static_cast<int>(FilterControl::Count), 0, 1, 4);
+    popupActionsLayout->addStretch();
+    popupActionsLayout->addWidget(m_popupSaveFiltersButton);
+    auto* separator = new QFrame(m_filterPopup);
+    separator->setFrameShape(QFrame::HLine);
+    separator->setFrameShadow(QFrame::Sunken);
+    const int footerRow = static_cast<int>(FilterControl::Count) + 1;
+    m_popupFiltersLayout->addWidget(separator, footerRow, 0, 1, 4);
+    m_popupFiltersLayout->addWidget(m_popupActions, footerRow + 1, 0, 1, 4);
 
     QObject::connect(m_popupSaveFiltersButton, &QToolButton::clicked, this, [this] {
         m_filterPopup->hide();
@@ -244,7 +268,8 @@ RadioSearch::RadioSearch(SettingsManager* settings, QWidget* parent)
     m_mainLayout->addWidget(m_saveFiltersButton);
 
     auto* resetFilters = new ToolButton(settings, this);
-    m_resetFiltersAction->setStatusTip(tr("Reset all filters"));
+    m_resetFiltersAction->setToolTip(m_popupResetFiltersButton->toolTip());
+    m_resetFiltersAction->setStatusTip(m_popupResetFiltersButton->toolTip());
     resetFilters->setDefaultAction(m_resetFiltersAction);
     m_mainLayout->addWidget(resetFilters);
 
@@ -897,7 +922,33 @@ void RadioSearch::updateFilterButton()
         m_filterButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         //: %1 is the number of active search filters
         m_filterButton->setText(m_showFilterButtonText ? tr("Filters (%1)").arg(count) : u"(%1)"_s.arg(count));
-        m_filterButton->setToolTip(tr("%Ln active filter(s)", nullptr, count));
+        QStringList summary;
+        for(size_t i{0}; i < filterIndex(FilterControl::Count); ++i) {
+            const auto control = static_cast<FilterControl>(i);
+            if(!filterActive(control)) {
+                continue;
+            }
+            QString value;
+            switch(control) {
+                case FilterControl::Country: value = countryName(m_state.countryCode); break;
+                case FilterControl::Language: value = m_state.language; break;
+                case FilterControl::Genre: value = m_popupGenreCombo->currentText(); break;
+                case FilterControl::Tag: value = tagName(m_state.tag); break;
+                case FilterControl::Codec: value = m_state.codec; break;
+                case FilterControl::Bitrate:
+                    if(m_state.minBitrate && m_state.maxBitrate) {
+                        value = tr("%1–%2 kbps").arg(m_state.minBitrate).arg(std::max(m_state.minBitrate, m_state.maxBitrate));
+                    }
+                    else {
+                        value = m_state.minBitrate ? tr("≥ %1 kbps").arg(m_state.minBitrate)
+                                                   : tr("≤ %1 kbps").arg(m_state.maxBitrate);
+                    }
+                    break;
+                case FilterControl::Count: break;
+            }
+            summary.append(filterGroup(control).label->text() + u' ' + value);
+        }
+        m_filterButton->setToolTip(summary.join(u'\n'));
     }
     else {
         m_filterButton->setToolButtonStyle(m_showFilterButtonText ? Qt::ToolButtonTextBesideIcon
@@ -911,7 +962,7 @@ void RadioSearch::updateFilterButton()
 
 void RadioSearch::updateFilterClearButtons()
 {
-    const QIcon clearIcon = Gui::iconFromTheme(Constants::Icons::Clear);
+    const QIcon clearIcon = Gui::iconFromTheme(Constants::Icons::Close);
     for(size_t i{0}; i < filterIndex(FilterControl::Count); ++i) {
         const auto control = static_cast<FilterControl>(i);
         auto& group        = filterGroup(control);
@@ -921,7 +972,9 @@ void RadioSearch::updateFilterClearButtons()
         }
 
         const bool active = filterActive(control);
-        // Keep the clear button disabled but 'visible' in the layout so it's space is not collapsed
+        auto font = group.label->font();
+        font.setBold(active);
+        group.label->setFont(font);
         group.clearButton->setEnabled(active);
         group.clearButton->setIcon(active ? clearIcon : QIcon{});
         group.clearButton->setToolTip(active ? tr("Clear filter") : QString{});
@@ -1147,7 +1200,8 @@ void RadioSearch::showFilterPopup()
     m_filterPopup->adjustSize();
     const QPoint popupPosition = m_filterButton->mapToGlobal(QPoint{0, m_filterButton->height()});
 
-    int popupX = popupPosition.x();
+    int popupX = layoutDirection() == Qt::RightToLeft ? popupPosition.x()
+                                                      : popupPosition.x() + m_filterButton->width() - m_filterPopup->width();
     int popupY = popupPosition.y();
     if(const QScreen* searchScreen = screen()) {
         const QRect available = searchScreen->availableGeometry();
@@ -1195,7 +1249,7 @@ void RadioSearch::showFilterButtonContextMenu(const QPoint& pos)
 void RadioSearch::updateFilterPlacement()
 {
     int pinnedCount{0};
-    int popupRow{0};
+    int popupRow{1};
     updateFilterClearButtons();
 
     const auto removePinnedControl = [this](FilterControl control) {
