@@ -93,6 +93,7 @@ public:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
     void addCustomStation();
+    void playStation(const RadioStation& station);
     void importSavedStations();
     void exportSavedStations();
 
@@ -198,6 +199,7 @@ private:
     void addSelectedStations(bool play);
     void queueSelectedStations();
     void executeResolvedAction(Fooyin::TrackAction action, bool playbackOnSend);
+    void executeResolvedStations(const RadioStationList& stations, Fooyin::TrackAction action, bool playbackOnSend);
     void handleResolvedTracks(int resolveId, QObject* context, const Fooyin::TrackList& tracks);
 
     void saveSelectedStation();

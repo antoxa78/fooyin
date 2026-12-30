@@ -41,6 +41,7 @@
 #include <gui/widgets/toolbutton.h>
 #include <utils/settings/settingsmanager.h>
 
+#include <QGridLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QJsonDocument>
@@ -57,6 +58,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -346,29 +348,56 @@ QWidget* RadioBrowserDialog::createPlaybackBar(PlayerController* playerControlle
     titleFont.setPixelSize(fontMetrics().height());
     auto* bar = new QWidget(this);
     bar->setObjectName(u"radioPlaybackBar"_s);
-    bar->setStyleSheet(u"#radioPlaybackBar {background:palette(alternate-base); border-top:1px solid palette(mid);}"_s);
+    bar->setAutoFillBackground(true);
+    bar->setPalette(palette());
+    bar->setBackgroundRole(QPalette::AlternateBase);
     auto* showBar = new QAction(tr("Show now-playing bar"), this);
     showBar->setCheckable(true);
     showBar->setChecked(settings->fileValue("RadioBrowser/ShowPlayer"_L1, true).toBool());
     sidebar->setContextMenuPolicy(Qt::ActionsContextMenu);
     sidebar->addAction(showBar);
-    auto* controls = new QHBoxLayout(bar);
-    controls->setContentsMargins(16, 12, 16, 12);
-    controls->setSpacing(10);
+    auto* outer = new QVBoxLayout(bar);
+    outer->setContentsMargins({});
+    outer->setSpacing(0);
+    auto* topBorder = new QFrame(bar);
+    topBorder->setFixedHeight(1);
+    topBorder->setAutoFillBackground(true);
+    topBorder->setBackgroundRole(QPalette::Mid);
+    outer->addWidget(topBorder);
+    auto* content = new QWidget(bar);
+    content->setAutoFillBackground(true);
+    content->setPalette(palette());
+    content->setBackgroundRole(QPalette::AlternateBase);
+    outer->addWidget(content, 1);
+    auto* controls = new QGridLayout(content);
+    controls->setContentsMargins(12, 12, 12, 12);
+    controls->setHorizontalSpacing(8);
+    controls->setColumnStretch(0, 1);
+    controls->setColumnStretch(2, 1);
     auto* art = new StationArtwork(bar);
     art->setFixedSize(48, 48);
     auto* metadata = new QVBoxLayout;
     metadata->setSpacing(3);
     auto* stationName = new ElidedLabel(bar);
     stationName->setFont(titleFont);
+    auto* streamTitle = new ElidedLabel(bar);
     auto* info = new ElidedLabel(bar);
-    for(auto* label : {stationName, info}) {
+    for(auto* label : {stationName, streamTitle, info}) {
         label->setTextFormat(Qt::PlainText);
         label->setMultilineEnabled(false);
         label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         metadata->addWidget(label);
     }
+    streamTitle->hide();
     metadata->setAlignment(Qt::AlignVCenter);
+    auto* trackInfo = new QWidget(bar);
+    trackInfo->setMinimumWidth(218);
+    trackInfo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    auto* trackInfoLayout = new QHBoxLayout(trackInfo);
+    trackInfoLayout->setContentsMargins({});
+    trackInfoLayout->setSpacing(8);
+    trackInfoLayout->addWidget(art);
+    trackInfoLayout->addLayout(metadata, 1);
     auto* status = new QLabel(bar);
     status->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     auto* elapsed = new QLabel(bar);
@@ -392,6 +421,23 @@ QWidget* RadioBrowserDialog::createPlaybackBar(PlayerController* playerControlle
     }
     elapsed->setToolTip(tr("Elapsed playing time"));
     elapsed->setAccessibleName(elapsed->toolTip());
+    const auto makeNavigationButton = [bar](const char* icon, const QString& tooltip) {
+        auto* button = new QToolButton(bar);
+        button->setFixedSize(36, 36);
+        button->setIconSize({18, 18});
+        button->setCursor(Qt::PointingHandCursor);
+        button->setToolTip(tooltip);
+        button->setAccessibleName(tooltip);
+        button->setStyleSheet(u"QToolButton {background:transparent; border:1px solid transparent; border-radius:18px;}"
+                              "QToolButton:hover {background:palette(midlight);}"
+                              "QToolButton:focus {border:1px solid palette(highlight);}"
+                              "QToolButton:pressed {background:palette(mid);}"
+                              "QToolButton:disabled {background:transparent; border-color:transparent;}"_s);
+        Gui::setThemeIcon(button, icon);
+        return button;
+    };
+    auto* previous = makeNavigationButton(Constants::Icons::Prev, tr("Previous station"));
+    auto* next = makeNavigationButton(Constants::Icons::Next, tr("Next station"));
     auto* play = new QToolButton(bar);
     play->setFixedSize(42, 42);
     play->setIconSize({22, 22});
@@ -399,32 +445,41 @@ QWidget* RadioBrowserDialog::createPlaybackBar(PlayerController* playerControlle
     play->setStyleSheet(u"QToolButton {background:palette(highlight); border-radius:21px;}"
                          "QToolButton:hover, QToolButton:focus {border:2px solid palette(highlighted-text);}"
                          "QToolButton:pressed {background:palette(mid);}"_s);
+    auto* transport = new QHBoxLayout;
+    transport->setContentsMargins({});
+    transport->setSpacing(4);
+    transport->addWidget(previous);
+    transport->addWidget(play);
+    transport->addWidget(next);
+    controls->addWidget(trackInfo, 0, 0);
+    controls->addLayout(transport, 0, 1);
+    auto* rightContent = new QWidget(bar);
+    rightContent->setMinimumWidth(218);
+    rightContent->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     auto* divider = new QFrame(bar);
     divider->setFixedSize(1, 30);
     divider->setStyleSheet(u"background:palette(mid);"_s);
     auto* speaker = new QLabel(bar);
     auto* volume = new Slider(Qt::Horizontal, bar);
     volume->setRange(0, 1000);
-    volume->setFixedWidth(112);
-    controls->addWidget(art);
-    controls->addSpacing(2);
-    controls->addLayout(metadata, 1);
-    controls->addLayout(timing);
-    controls->addSpacing(4);
-    controls->addWidget(play);
-    controls->addSpacing(6);
-    controls->addWidget(divider);
-    controls->addSpacing(6);
-    controls->addWidget(speaker);
-    controls->addWidget(volume);
-    controls->addWidget(levelLabel);
+    volume->setFixedWidth(90);
+    auto* right = new QHBoxLayout(rightContent);
+    right->setContentsMargins({});
+    right->setSpacing(6);
+    right->addStretch();
+    right->addLayout(timing);
+    right->addWidget(divider);
+    right->addWidget(speaker);
+    right->addWidget(volume);
+    right->addWidget(levelLabel);
+    controls->addWidget(rightContent, 0, 2);
     auto* icons = m_searchController->iconProvider();
     const auto updateElapsed = [bar, elapsed, playerController] {
         if(!bar->isHidden()) {
             elapsed->setText(Fooyin::Utils::msToString(playerController->currentPosition()));
         }
     };
-    const auto updateDetails = [this, bar, info, stationName, status, playerController] {
+    const auto updateDetails = [this, bar, info, stationName, streamTitle, status, playerController] {
         if(bar->isHidden()) {
             return;
         }
@@ -449,9 +504,46 @@ QWidget* RadioBrowserDialog::createPlaybackBar(PlayerController* playerControlle
         }
         stationName->setText(station.name);
         stationName->setToolTip(Qt::convertFromPlainText(station.name));
+        QString streamTitleText;
+        for(const QString& tag : {u"STREAMTITLE"_s, u"ICY_TITLE"_s}) {
+            const QString value = track.extraTag(tag).join(u" / "_s).trimmed();
+            if(!value.isEmpty()) {
+                streamTitleText = value;
+                break;
+            }
+        }
+        streamTitle->setText(streamTitleText);
+        streamTitle->setToolTip(Qt::convertFromPlainText(streamTitleText));
+        streamTitle->setVisible(!streamTitleText.isEmpty());
         info->setText(details.join(u"  ·  "_s));
         info->setToolTip(Qt::convertFromPlainText(info->text()));
         info->setVisible(!details.empty());
+    };
+    const auto adjacentStation = [this](int step) -> std::optional<RadioStation> {
+        const bool searchPage = m_tabs->currentIndex() == SearchTabIndex;
+        const RadioBrowserController* controller = searchPage ? m_searchController : m_savedStationsController;
+        const RadioStationList stations = controller->stations();
+        if(stations.empty()) {
+            return {};
+        }
+        const RadioStation current = m_searchController->currentStation();
+        const auto currentIt
+            = std::find_if(stations.cbegin(), stations.cend(),
+                           [&current](const RadioStation& station) { return station.sameCurrentStationIdentity(current); });
+        if(stations.size() == 1 && currentIt != stations.cend()) {
+            return {};
+        }
+        if(currentIt == stations.cend()) {
+            return step > 0 ? stations.front() : stations.back();
+        }
+        const auto index = static_cast<size_t>(std::distance(stations.cbegin(), currentIt));
+        const size_t count = stations.size();
+        const size_t target = step > 0 ? (index + 1) % count : (index + count - 1) % count;
+        return stations[target];
+    };
+    const auto updateNavigation = [=, this] {
+        previous->setEnabled(adjacentStation(-1).has_value());
+        next->setEnabled(adjacentStation(1).has_value());
     };
     const auto updateBar = [=, this] {
         const auto station = m_searchController->currentStation();
@@ -464,9 +556,27 @@ QWidget* RadioBrowserDialog::createPlaybackBar(PlayerController* playerControlle
         play->setToolTip(playing ? tr("Pause") : tr("Play"));
         updateDetails();
         updateElapsed();
+        updateNavigation();
         icons->requestIcon(station, art->width());
         art->setPixmap(m_searchWidget->stationIcon(station).pixmap(art->size(), art->devicePixelRatioF()));
     };
+    const auto playAdjacent = [this, adjacentStation](int step) {
+        const auto station = adjacentStation(step);
+        if(!station) {
+            return;
+        }
+        if(m_tabs->currentIndex() == SearchTabIndex) {
+            m_searchWidget->playStation(*station);
+        }
+        else {
+            m_savedStationsWidget->playStation(*station);
+        }
+    };
+    connect(previous, &QToolButton::clicked, this, [playAdjacent] { playAdjacent(-1); });
+    connect(next, &QToolButton::clicked, this, [playAdjacent] { playAdjacent(1); });
+    connect(m_tabs, &QStackedWidget::currentChanged, this, updateNavigation);
+    connect(m_searchController, &RadioBrowserController::stationsChanged, this, updateNavigation);
+    connect(m_savedStationsController, &RadioBrowserController::stationsChanged, this, updateNavigation);
     connect(showBar, &QAction::toggled, bar, [settings, updateBar](bool visible) {
         settings->fileSet("RadioBrowser/ShowPlayer"_L1, visible);
         updateBar();

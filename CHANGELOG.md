@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.17.0n] (2026-12-30)
+
+- **Radio Browser:** Previous and Next buttons in the playback bar switch stations within the current My Stations, Recently Played, or search results list, wrapping at the ends. The transport controls are centered in the bar.
+- **Radio Browser:** The playback bar displays live ICY `StreamTitle` information for the current station, updating as track metadata changes.
+
 ## [0.17.0m] (2026-12-30)
 
 - **Radio Browser:** The redesigned playback bar groups rounded station artwork, stream details, elapsed playing time, play/pause and volume percentage. Sample rate and bit depth appear when the decoder reports them.

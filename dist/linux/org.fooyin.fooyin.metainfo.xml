@@ -62,6 +62,11 @@
         </screenshot>
     </screenshots>
     <releases>
+        <release version="0.17.0n" date="2026-12-30">
+            <description>
+                <p>Centers the Radio Browser playback controls, adds Previous and Next station buttons, and shows live StreamTitle metadata in the now-playing bar.</p>
+            </description>
+        </release>
         <release version="0.17.0m" date="2026-12-30">
             <description>
                 <p>Adds elapsed time, sample rate and bit depth to the radio playback bar. Simplifies the sidebar and keeps country, genre and language choices in the Filters panel.</p>

@@ -1404,14 +1404,20 @@ void RadioBrowserWidget::queueSelectedStations()
     executeResolvedAction(TrackAction::AddToQueue, m_playbackOnSend);
 }
 
+void RadioBrowserWidget::playStation(const RadioStation& station)
+{
+    executeResolvedStations({station}, TrackAction::Play, true);
+}
+
 void RadioBrowserWidget::executeResolvedAction(TrackAction action, bool playbackOnSend)
 {
-    if(!m_trackSelection || action == TrackAction::None) {
-        return;
-    }
+    executeResolvedStations(selectedStations(), action, playbackOnSend);
+}
 
-    const RadioStationList stations = selectedStations();
-    if(stations.empty()) {
+void RadioBrowserWidget::executeResolvedStations(const RadioStationList& stations, TrackAction action,
+                                                 bool playbackOnSend)
+{
+    if(!m_trackSelection || action == TrackAction::None || stations.empty()) {
         return;
     }
 
