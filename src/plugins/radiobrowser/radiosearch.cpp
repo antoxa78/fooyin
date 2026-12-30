@@ -931,24 +931,6 @@ void RadioSearch::setHideBroken(bool hide)
     m_hideBroken->show();
 }
 
-void RadioSearch::showCountries()
-{
-    showFilterPopup();
-    m_popupCountryCombo->showPopup();
-}
-
-void RadioSearch::showLanguages()
-{
-    showFilterPopup();
-    m_popupLanguageCombo->showPopup();
-}
-
-void RadioSearch::showGenres()
-{
-    showFilterPopup();
-    m_popupGenreCombo->showPopup();
-}
-
 QWidget* RadioSearch::createFilterChips(QWidget* parent)
 {
     m_saveFiltersButton->hide();

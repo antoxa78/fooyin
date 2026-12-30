@@ -59,6 +59,7 @@ protected:
     void showEvent(QShowEvent* event) override;
 
 private:
+    QWidget* createPlaybackBar(PlayerController* playerController, QWidget* sidebar);
     void saveState();
     void loadState();
     void focusCurrentPage();

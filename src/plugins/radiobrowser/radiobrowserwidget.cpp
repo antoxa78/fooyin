@@ -1022,27 +1022,35 @@ void RadioBrowserWidget::handleSavedStationsBrowsingChanged(bool browsing)
 
 void RadioBrowserWidget::handleCategoriesChanged(RadioCategoryType type, const RadioCategoryList& categories)
 {
+    // Rebuilding a different, already open list resets its scroll position.
+    void (RadioSearch::*updateCategories)(const RadioCategoryList&);
     if(type == RadioCategoryType::Country) {
         m_countryCategories = categories;
         m_countryCategoryError.clear();
+        updateCategories = &RadioSearch::setCountryCategories;
     }
     else if(type == RadioCategoryType::Language) {
         m_languageCategories = categories;
         m_languageCategoryError.clear();
+        updateCategories = &RadioSearch::setLanguageCategories;
     }
     else if(type == RadioCategoryType::Tag) {
         m_tagCategories = categories;
         m_tagCategoryError.clear();
+        updateCategories = &RadioSearch::setTagCategories;
     }
     else if(type == RadioCategoryType::Codec) {
         m_codecCategories = categories;
         m_codecCategoryError.clear();
+        updateCategories = &RadioSearch::setCodecCategories;
     }
     else {
         return;
     }
 
-    updateFilterBarCategories();
+    if(m_filterBar && !categories.empty()) {
+        (m_filterBar.data()->*updateCategories)(categories);
+    }
 }
 
 void RadioBrowserWidget::handleCategoriesFailed(RadioCategoryType type, const QString& error)

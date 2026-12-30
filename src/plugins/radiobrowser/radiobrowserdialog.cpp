@@ -24,11 +24,15 @@
 #include "radiosearch.h"
 #include "radioiconprovider.h"
 #include <core/player/playercontroller.h>
+#include <gui/guiutils.h>
+#include <gui/widgets/elidedlabel.h>
 #include <gui/widgets/slider.h>
 #include <utils/audioutils.h>
+#include <utils/stringutils.h>
 #include <QButtonGroup>
 #include <QComboBox>
 #include <QMenu>
+#include <QPainter>
 #include "radiostationstore.h"
 
 #include <core/coresettings.h>
@@ -48,6 +52,7 @@
 #include <QShortcut>
 #include <QShowEvent>
 #include <QStackedWidget>
+#include <QTextDocument>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -66,6 +71,21 @@ constexpr int PageMargin         = 10;
 constexpr int PageSpacing        = 8;
 
 namespace Fooyin::RadioBrowser {
+namespace {
+class StationArtwork final : public QLabel
+{
+public:
+    using QLabel::QLabel;
+
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        Gui::drawRoundedPixmap(painter, rect(), Qt::AlignCenter, pixmap(), 35);
+    }
+};
+} // namespace
+
 RadioBrowserDialog::RadioBrowserDialog(std::shared_ptr<NetworkAccessManager> network,
                                        std::shared_ptr<PlaylistLoader> playlistLoader, SettingsManager* settings,
                                        PlayerController* playerController, RadioStationStore* store,
@@ -145,9 +165,6 @@ RadioBrowserDialog::RadioBrowserDialog(std::shared_ptr<NetworkAccessManager> net
     auto* search = item(Constants::Icons::Search, tr("Search"), true);
     auto* popular = item("favorite-favorited", tr("Popular"), true);
     auto* trending = item("go-up", tr("Trending"), true);
-    auto* countries = item("media-playlist-remote", tr("Countries"));
-    auto* genres = item("audio-file", tr("Genres"));
-    auto* languages = item("script-literal", tr("Languages"));
     nav->addStretch();
     auto* add = item(Constants::Icons::Add, tr("Add station…"));
     auto* transfer = item("document-save", tr("Import / Export"));
@@ -297,15 +314,6 @@ RadioBrowserDialog::RadioBrowserDialog(std::shared_ptr<NetworkAccessManager> net
             }
         }
     });
-    const auto category = [this, search](QToolButton* button, void (RadioSearch::*showCategory)()) {
-        connect(button, &QToolButton::clicked, this, [this, search, showCategory] {
-            search->click();
-            QTimer::singleShot(0, m_searchFilterBar, showCategory);
-        });
-    };
-    category(countries, &RadioSearch::showCountries);
-    category(languages, &RadioSearch::showLanguages);
-    category(genres, &RadioSearch::showGenres);
     connect(m_searchFilterBar, &RadioSearch::hideBrokenChanged, this, [this](bool hide) {
         auto config = m_searchWidget->currentConfig();
         config.hideBroken = hide;
@@ -326,32 +334,125 @@ RadioBrowserDialog::RadioBrowserDialog(std::shared_ptr<NetworkAccessManager> net
 
     m_savedStationsWidget->browseSavedStations();
     density(first->currentIndex());
+    collapse->setToolTip(tr("Toggle sidebar · Right-click for playback options"));
+    layout->addWidget(createPlaybackBar(playerController, sidebar));
+}
 
+QWidget* RadioBrowserDialog::createPlaybackBar(PlayerController* playerController, QWidget* sidebar)
+{
+    auto* settings = m_settings;
+    auto titleFont = font();
+    titleFont.setBold(true);
+    titleFont.setPixelSize(fontMetrics().height());
     auto* bar = new QWidget(this);
+    bar->setObjectName(u"radioPlaybackBar"_s);
+    bar->setStyleSheet(u"#radioPlaybackBar {background:palette(alternate-base); border-top:1px solid palette(mid);}"_s);
     auto* showBar = new QAction(tr("Show now-playing bar"), this);
     showBar->setCheckable(true);
     showBar->setChecked(settings->fileValue("RadioBrowser/ShowPlayer"_L1, true).toBool());
     sidebar->setContextMenuPolicy(Qt::ActionsContextMenu);
     sidebar->addAction(showBar);
-    collapse->setToolTip(tr("Toggle sidebar · Right-click for playback options"));
     auto* controls = new QHBoxLayout(bar);
-    auto* art = new QLabel(bar);
-    art->setFixedSize(40, 40);
-    auto* info = new QLabel(bar);
-    info->setTextFormat(Qt::PlainText);
-    info->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    controls->setContentsMargins(16, 12, 16, 12);
+    controls->setSpacing(10);
+    auto* art = new StationArtwork(bar);
+    art->setFixedSize(48, 48);
+    auto* metadata = new QVBoxLayout;
+    metadata->setSpacing(3);
+    auto* stationName = new ElidedLabel(bar);
+    stationName->setFont(titleFont);
+    auto* info = new ElidedLabel(bar);
+    for(auto* label : {stationName, info}) {
+        label->setTextFormat(Qt::PlainText);
+        label->setMultilineEnabled(false);
+        label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        metadata->addWidget(label);
+    }
+    metadata->setAlignment(Qt::AlignVCenter);
+    auto* status = new QLabel(bar);
+    status->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    auto* elapsed = new QLabel(bar);
+    elapsed->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    elapsed->setFont(titleFont);
+    elapsed->setMinimumWidth(elapsed->fontMetrics().horizontalAdvance(u"00:00"_s));
+    auto* timing = new QVBoxLayout;
+    timing->setSpacing(2);
+    timing->addWidget(elapsed);
+    timing->addWidget(status);
+    timing->setAlignment(Qt::AlignVCenter);
+    auto* levelLabel = new QLabel(bar);
+    levelLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    levelLabel->setMinimumWidth(levelLabel->fontMetrics().horizontalAdvance(u"100%"_s));
+    auto muted = bar->palette().color(QPalette::WindowText);
+    muted.setAlphaF(0.76);
+    for(auto* label : {static_cast<QLabel*>(info), status, levelLabel}) {
+        auto colours = label->palette();
+        colours.setColor(QPalette::WindowText, muted);
+        label->setPalette(colours);
+    }
+    elapsed->setToolTip(tr("Elapsed playing time"));
+    elapsed->setAccessibleName(elapsed->toolTip());
     auto* play = new QToolButton(bar);
+    play->setFixedSize(42, 42);
+    play->setIconSize({22, 22});
+    play->setCursor(Qt::PointingHandCursor);
+    play->setStyleSheet(u"QToolButton {background:palette(highlight); border-radius:21px;}"
+                         "QToolButton:hover, QToolButton:focus {border:2px solid palette(highlighted-text);}"
+                         "QToolButton:pressed {background:palette(mid);}"_s);
+    auto* divider = new QFrame(bar);
+    divider->setFixedSize(1, 30);
+    divider->setStyleSheet(u"background:palette(mid);"_s);
     auto* speaker = new QLabel(bar);
     auto* volume = new Slider(Qt::Horizontal, bar);
     volume->setRange(0, 1000);
-    volume->setFixedWidth(145);
+    volume->setFixedWidth(112);
     controls->addWidget(art);
-    controls->addWidget(info, 1);
+    controls->addSpacing(2);
+    controls->addLayout(metadata, 1);
+    controls->addLayout(timing);
+    controls->addSpacing(4);
     controls->addWidget(play);
+    controls->addSpacing(6);
+    controls->addWidget(divider);
+    controls->addSpacing(6);
     controls->addWidget(speaker);
     controls->addWidget(volume);
-    layout->addWidget(bar);
+    controls->addWidget(levelLabel);
     auto* icons = m_searchController->iconProvider();
+    const auto updateElapsed = [bar, elapsed, playerController] {
+        if(!bar->isHidden()) {
+            elapsed->setText(Fooyin::Utils::msToString(playerController->currentPosition()));
+        }
+    };
+    const auto updateDetails = [this, bar, info, stationName, status, playerController] {
+        if(bar->isHidden()) {
+            return;
+        }
+        const auto station = m_searchController->currentStation();
+        const auto track = playerController->currentTrack();
+        const bool playing = playerController->playState() == Player::PlayState::Playing;
+        status->setText(playing ? tr("Playing") : tr("Paused"));
+        QStringList details;
+        const auto codec = track.codec().isEmpty() ? station.codec : track.codec();
+        const int bitrate = track.bitrate() > 0 ? track.bitrate() : station.bitrate;
+        if(!codec.isEmpty()) {
+            details << codec;
+        }
+        if(bitrate > 0) {
+            details << tr("%1 kbps").arg(bitrate);
+        }
+        if(track.sampleRate() > 0) {
+            details << tr("%1 kHz").arg(track.sampleRate() / 1000.0);
+        }
+        if(track.bitDepth() > 0) {
+            details << tr("%1-bit").arg(track.bitDepth());
+        }
+        stationName->setText(station.name);
+        stationName->setToolTip(Qt::convertFromPlainText(station.name));
+        info->setText(details.join(u"  ·  "_s));
+        info->setToolTip(Qt::convertFromPlainText(info->text()));
+        info->setVisible(!details.empty());
+    };
     const auto updateBar = [=, this] {
         const auto station = m_searchController->currentStation();
         bar->setVisible(showBar->isChecked() && !station.effectiveStreamUrl().isEmpty());
@@ -361,12 +462,10 @@ RadioBrowserDialog::RadioBrowserDialog(std::shared_ptr<NetworkAccessManager> net
         const bool playing = playerController->playState() == Player::PlayState::Playing;
         Gui::setThemeIcon(play, playing ? Constants::Icons::Pause : Constants::Icons::Play);
         play->setToolTip(playing ? tr("Pause") : tr("Play"));
-        QStringList details{playing ? tr("Now playing") : tr("Paused")};
-        if(!station.codec.isEmpty()) details << station.codec;
-        if(station.bitrate > 0) details << tr("%1 kbps").arg(station.bitrate);
-        info->setText(station.name + u'\n' + details.join(u" · "_s));
-        icons->requestIcon(station, 40);
-        art->setPixmap(m_searchWidget->stationIcon(station).pixmap(40, 40));
+        updateDetails();
+        updateElapsed();
+        icons->requestIcon(station, art->width());
+        art->setPixmap(m_searchWidget->stationIcon(station).pixmap(art->size(), art->devicePixelRatioF()));
     };
     connect(showBar, &QAction::toggled, bar, [settings, updateBar](bool visible) {
         settings->fileSet("RadioBrowser/ShowPlayer"_L1, visible);
@@ -374,10 +473,14 @@ RadioBrowserDialog::RadioBrowserDialog(std::shared_ptr<NetworkAccessManager> net
     });
     connect(icons, &RadioIconProvider::iconLoaded, this, [=, this](const QString& url) {
         const auto station = m_searchController->currentStation();
-        if(station.favicon == url) art->setPixmap(m_searchWidget->stationIcon(station).pixmap(40, 40));
+        if(station.favicon == url) {
+            art->setPixmap(m_searchWidget->stationIcon(station).pixmap(art->size(), art->devicePixelRatioF()));
+        }
     });
     connect(play, &QToolButton::clicked, playerController, &PlayerController::playPause);
     connect(playerController, &PlayerController::playStateChanged, this, updateBar);
+    connect(playerController, &PlayerController::positionChangedSeconds, bar, updateElapsed);
+    connect(playerController, &PlayerController::currentTrackUpdated, bar, updateDetails);
     connect(m_searchController, &RadioBrowserController::currentStationChanged, this, updateBar);
     updateBar();
     const auto updateVolume = [=] {
@@ -387,7 +490,12 @@ RadioBrowserDialog::RadioBrowserDialog(std::shared_ptr<NetworkAccessManager> net
         volume->setEnabled(enabled);
         volume->setValue(qRound(1000 * Audio::volumeToPosition(level, Audio::VolumeCurve::LogarithmicDb)));
         volume->setToolTip(enabled ? tr("Volume: %1%").arg(qRound(level * 100)) : tr("Volume control disabled"));
-        speaker->setPixmap(Gui::iconFromTheme(level > 0 ? Constants::Icons::VolumeHigh : Constants::Icons::VolumeMute).pixmap(16));
+        levelLabel->setText(tr("%1%").arg(qRound(level * 100)));
+        levelLabel->setToolTip(volume->toolTip());
+        speaker->setToolTip(volume->toolTip());
+        const auto icon = level <= 0.001 ? Constants::Icons::VolumeMute : level < 0.2 ? Constants::Icons::VolumeLow
+                        : level < 0.4 ? Constants::Icons::VolumeMed : Constants::Icons::VolumeHigh;
+        speaker->setPixmap(Gui::iconFromTheme(icon).pixmap(18));
     };
     settings->subscribe<Settings::Core::OutputVolume>(bar, [updateVolume](double) { updateVolume(); });
     settings->subscribe<Settings::Core::VolumeControlEnabled>(bar, [updateVolume](bool) { updateVolume(); });
@@ -397,6 +505,7 @@ RadioBrowserDialog::RadioBrowserDialog(std::shared_ptr<NetworkAccessManager> net
         }
     });
     updateVolume();
+    return bar;
 }
 
 QSize RadioBrowserDialog::sizeHint() const

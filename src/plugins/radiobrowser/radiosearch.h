@@ -79,9 +79,6 @@ public:
     void saveFilterSettings();
     void refreshThemeIcons();
     QWidget* createFilterChips(QWidget* parent);
-    void showCountries();
-    void showLanguages();
-    void showGenres();
     void setHideBroken(bool hide);
 
 Q_SIGNALS:

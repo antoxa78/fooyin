@@ -62,6 +62,11 @@
         </screenshot>
     </screenshots>
     <releases>
+        <release version="0.17.0m" date="2026-12-30">
+            <description>
+                <p>Adds elapsed time, sample rate and bit depth to the radio playback bar. Simplifies the sidebar and keeps country, genre and language choices in the Filters panel.</p>
+            </description>
+        </release>
         <release version="0.17.0k" date="2026-12-30">
             <description>
                 <p>Redesigns Radio Browser with a collapsible sidebar, recently played stations, removable filters, compact and comfortable rows, and playback controls.</p>

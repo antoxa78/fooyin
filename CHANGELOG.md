@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.17.0m] (2026-12-30)
+
+- **Radio Browser:** The redesigned playback bar groups rounded station artwork, stream details, elapsed playing time, play/pause and volume percentage. Sample rate and bit depth appear when the decoder reports them.
+- **Radio Browser:** Removed Countries, Genres and Languages from the sidebar. Choose them under Search → Filters. Loading other categories no longer resets the open list's scroll position.
+
 ## [0.17.0k] (2026-12-30)
 
 - **Radio Browser:** Use the collapsible sidebar to open My Stations, Recently Played, Search, Popular and Trending, or choose a country, genre or language. Recently Played shows up to 50 stations. Only saved stations retain playback history across restarts.

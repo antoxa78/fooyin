@@ -45,7 +45,7 @@ This repository is a modified fork of upstream [fooyin/fooyin](https://github.co
 - **Track notifications:** Track changes show a compact media-control notification window with circular artwork, title and artist, playback buttons, and a volume slider, with generated placeholder artwork when no cover is available.
 - **Linux release package:** The Ubuntu 26.04 / Linux Mint 27 amd64 package includes the full Linux plugin set (including Radio Browser, Notifications, and Lyrics) and declares the runtime dependencies needed to launch and use it.
 
-The [v0.17.0k release](https://github.com/antoxa78/fooyin/releases/tag/v0.17.0k) provides the matching source and Debian package. See [CHANGELOG.md](CHANGELOG.md) for release notes.
+The [v0.17.0m release](https://github.com/antoxa78/fooyin/releases/tag/v0.17.0m) provides the matching source and Debian package. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 <table>
   <tr>
