@@ -31,6 +31,7 @@
 #include <utils/utils.h>
 
 #include <QAction>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QFrame>
 #include <QGridLayout>
@@ -155,6 +156,12 @@ RadioSearch::RadioSearch(SettingsManager* settings, QWidget* parent)
     headingFont.setBold(true);
     heading->setFont(headingFont);
     m_popupFiltersLayout->addWidget(heading, 0, 0, 1, 4);
+    auto* close = new QToolButton(m_filterPopup);
+    close->setAutoRaise(true);
+    close->setToolTip(tr("Close filters"));
+    close->setIcon(Gui::iconFromTheme(Constants::Icons::Close));
+    m_popupFiltersLayout->addWidget(close, 0, 3);
+    connect(close, &QToolButton::clicked, m_filterPopup, &QWidget::hide);
 
     m_searchEdit->setClearButtonEnabled(true);
     m_searchEdit->setPlaceholderText(tr("Search stations"));
@@ -243,7 +250,11 @@ RadioSearch::RadioSearch(SettingsManager* settings, QWidget* parent)
     auto* separator = new QFrame(m_filterPopup);
     separator->setFrameShape(QFrame::HLine);
     separator->setFrameShadow(QFrame::Sunken);
-    const int footerRow = static_cast<int>(FilterControl::Count) + 1;
+    const int footerRow = static_cast<int>(FilterControl::Count) + 2;
+    m_hideBroken = new QCheckBox(tr("Hide broken stations"), m_filterPopup);
+    m_hideBroken->hide();
+    m_popupFiltersLayout->addWidget(m_hideBroken, footerRow - 1, 0, 1, 4);
+    connect(m_hideBroken, &QCheckBox::toggled, this, &RadioSearch::hideBrokenChanged);
     m_popupFiltersLayout->addWidget(separator, footerRow, 0, 1, 4);
     m_popupFiltersLayout->addWidget(m_popupActions, footerRow + 1, 0, 1, 4);
 
@@ -267,11 +278,11 @@ RadioSearch::RadioSearch(SettingsManager* settings, QWidget* parent)
     m_saveFiltersButton->setDefaultAction(m_saveFiltersAction);
     m_mainLayout->addWidget(m_saveFiltersButton);
 
-    auto* resetFilters = new ToolButton(settings, this);
+    m_resetFiltersButton = new ToolButton(settings, this);
     m_resetFiltersAction->setToolTip(m_popupResetFiltersButton->toolTip());
     m_resetFiltersAction->setStatusTip(m_popupResetFiltersButton->toolTip());
-    resetFilters->setDefaultAction(m_resetFiltersAction);
-    m_mainLayout->addWidget(resetFilters);
+    m_resetFiltersButton->setDefaultAction(m_resetFiltersAction);
+    m_mainLayout->addWidget(m_resetFiltersButton);
 
     QObject::connect(m_searchEdit, &QLineEdit::textEdited, this, [this](const QString& text) {
         auto state{m_state};
@@ -537,10 +548,8 @@ void RadioSearch::saveFilterSettings()
 
     m_settings->fileSet(FilterSettingsKey, settings);
 
-    if(m_saveFiltersButton) {
-        QToolTip::showText(m_saveFiltersButton->mapToGlobal(QPoint{0, m_saveFiltersButton->height()}),
-                           tr("Filter settings saved"), m_saveFiltersButton, {}, 1500);
-    }
+    auto* anchor = m_saveFiltersButton->isVisible() ? m_saveFiltersButton : m_filterButton;
+    QToolTip::showText(anchor->mapToGlobal(QPoint{0, anchor->height()}), tr("Filter settings saved"), anchor, {}, 1500);
 }
 
 void RadioSearch::refreshThemeIcons()
@@ -915,9 +924,75 @@ bool RadioSearch::filterActive(FilterControl control) const
     return false;
 }
 
+void RadioSearch::setHideBroken(bool hide)
+{
+    const QSignalBlocker blocker{m_hideBroken};
+    m_hideBroken->setChecked(hide);
+    m_hideBroken->show();
+}
+
+void RadioSearch::showCountries()
+{
+    showFilterPopup();
+    m_popupCountryCombo->showPopup();
+}
+
+void RadioSearch::showLanguages()
+{
+    showFilterPopup();
+    m_popupLanguageCombo->showPopup();
+}
+
+void RadioSearch::showGenres()
+{
+    showFilterPopup();
+    m_popupGenreCombo->showPopup();
+}
+
+QWidget* RadioSearch::createFilterChips(QWidget* parent)
+{
+    m_saveFiltersButton->hide();
+    m_resetFiltersButton->hide();
+    m_searchEdit->addAction(Gui::iconFromTheme(Constants::Icons::Search), QLineEdit::LeadingPosition)
+        ->setEnabled(false);
+    m_chips = new QWidget(parent);
+    auto* layout = new QHBoxLayout(m_chips);
+    layout->setContentsMargins({});
+    layout->setSpacing(6);
+    for(size_t i = 0; i < filterIndex(FilterControl::Count); ++i) {
+        const auto control = static_cast<FilterControl>(i);
+        auto* chip = new QToolButton(m_chips);
+        chip->setCursor(Qt::PointingHandCursor);
+        chip->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+        chip->setMinimumWidth(36);
+        chip->setStyleSheet(u"QToolButton {background: palette(alternate-base); color: palette(text);"
+                            "border: 1px solid palette(mid); border-radius: 11px; padding: 4px 10px;}"
+                            "QToolButton:hover {background: palette(highlight); color: palette(highlighted-text);}"_s);
+        filterGroup(control).chip = chip;
+        layout->addWidget(chip);
+        connect(chip, &QToolButton::clicked, this, [this, control] { clearFilter(control); });
+    }
+    auto* clear = new QToolButton(m_chips);
+    clear->setText(tr("Clear all"));
+    clear->setAutoRaise(true);
+    clear->setToolTip(tr("Clear active filters and keep your saved settings"));
+    connect(clear, &QToolButton::clicked, this, [this] {
+        FilterState state;
+        state.searchText = m_state.searchText;
+        setState(state, true);
+    });
+    layout->addWidget(clear);
+    layout->addStretch();
+    updateFilterButton();
+    return m_chips;
+}
+
 void RadioSearch::updateFilterButton()
 {
     const int count = activeFilterCount();
+    if(m_chips) {
+        m_chips->setVisible(count > 0);
+    }
     if(count > 0) {
         m_filterButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         //: %1 is the number of active search filters
@@ -925,6 +1000,10 @@ void RadioSearch::updateFilterButton()
         QStringList summary;
         for(size_t i{0}; i < filterIndex(FilterControl::Count); ++i) {
             const auto control = static_cast<FilterControl>(i);
+            auto* chip = filterGroup(control).chip.data();
+            if(chip) {
+                chip->setVisible(filterActive(control));
+            }
             if(!filterActive(control)) {
                 continue;
             }
@@ -947,6 +1026,12 @@ void RadioSearch::updateFilterButton()
                 case FilterControl::Count: break;
             }
             summary.append(filterGroup(control).label->text() + u' ' + value);
+            if(chip) {
+                chip->setText(chip->fontMetrics().elidedText(value, Qt::ElideRight, 130).replace(u"&"_s, u"&&"_s)
+                              + u"  ×"_s);
+                chip->setToolTip(tr("Remove %1").arg(summary.back()));
+                chip->setAccessibleName(chip->toolTip());
+            }
         }
         m_filterButton->setToolTip(summary.join(u'\n'));
     }

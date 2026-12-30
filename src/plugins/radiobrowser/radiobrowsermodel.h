@@ -60,6 +60,8 @@ public:
         IconBackgroundRole,
         SavedStationRole,
         CurrentStationRole,
+        FavouriteRole,
+        CountryCodeRole,
     };
 
     explicit RadioBrowserModel(QObject* parent = nullptr);
@@ -95,6 +97,7 @@ public:
     void updateColours();
     [[nodiscard]] bool reorderEnabled() const;
     [[nodiscard]] RadioStation stationAt(int row) const;
+    [[nodiscard]] QIcon stationIcon(const RadioStation& station) const;
     void setVisibleIcons(QObject* owner, const QModelIndexList& indexes);
     void clearVisibleIcons(QObject* owner);
     void refreshIcons();
@@ -108,7 +111,6 @@ private:
     void updateIconCaptionLineCount();
     [[nodiscard]] bool isCurrentStation(const RadioStation& station) const;
     [[nodiscard]] int iconBucketSize() const;
-    [[nodiscard]] QIcon stationIcon(const RadioStation& station) const;
     [[nodiscard]] QIcon placeholderIcon(const RadioStation& station) const;
     [[nodiscard]] QString placeholderCacheKey(const RadioStation& station) const;
     void rebuildPinnedPlaceholderIcons();

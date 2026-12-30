@@ -75,6 +75,7 @@ public:
     void reorderStations(const RadioStationList& stations);
     QFuture<ImportResult> importStations(const RadioStationList& stations, SavedStationImportMode mode);
     void recordPlayed(const RadioStation& station);
+    [[nodiscard]] RadioStationList recentStations() const;
     void saveSearch(const QString& name, const RadioSearchRequest& request);
     void renameSearch(const QString& id, const QString& name);
     void removeSearch(const QString& id);
@@ -92,6 +93,7 @@ private:
     std::shared_ptr<RadioStationStoreState> m_state;
     bool m_ready;
     RadioStationList m_savedStations;
+    RadioStationList m_recentStations;
     RadioSavedSearchList m_savedSearches;
     std::set<QString> m_savedKeys;
 };

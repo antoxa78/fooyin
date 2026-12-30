@@ -148,7 +148,7 @@ const RadioStation* findStationByUuid(const RadioStationList& stations, const QS
 RadioBrowserController::RadioBrowserController(std::shared_ptr<NetworkAccessManager> network, SettingsManager* settings,
                                                PlayerController* playerController,
                                                std::shared_ptr<PlaylistLoader> playlistLoader, RadioStationStore* store,
-                                               QObject* parent)
+                                               QObject* parent, bool trackPlays)
     : QObject{parent}
     , m_service{new RadioBrowserService(network, settings, this)}
     , m_iconProvider{new RadioIconProvider(network, this)}
@@ -167,7 +167,13 @@ RadioBrowserController::RadioBrowserController(std::shared_ptr<NetworkAccessMana
     , m_currentRequestUpdatesLatestSearch{false}
     , m_hideBroken{true}
     , m_sendClicks{true}
+    , m_trackPlays{trackPlays}
 {
+    QObject::connect(m_store, &RadioStationStore::stationStatsChanged, this, [this] {
+        if(browsingRecentStations()) {
+            browseRecentStations();
+        }
+    });
     QObject::connect(m_service, &RadioBrowserService::searchStarted, this, &RadioBrowserController::searchStarted);
     QObject::connect(m_service, &RadioBrowserService::searchFailed, this, &RadioBrowserController::handleSearchFailed);
     QObject::connect(m_service, &RadioBrowserService::searchFinished, this,
@@ -308,7 +314,7 @@ void RadioBrowserController::activateSavedSearch(const RadioSavedSearch& search)
 
 void RadioBrowserController::sortCurrentStations(const QString& order, const bool reverse)
 {
-    if(m_stationSource == StationSource::SavedStations || m_currentRequest.order == "random"_L1) {
+    if(m_stationSource != StationSource::SearchResults || m_currentRequest.order == "random"_L1) {
         return;
     }
 
@@ -412,6 +418,15 @@ void RadioBrowserController::browseSavedStations()
     m_stationRequestMode                = StationRequestMode::Replace;
     m_canLoadMoreStations               = false;
     m_currentRequestUpdatesLatestSearch = false;
+    Q_EMIT stationsChanged(m_stations, true);
+}
+
+void RadioBrowserController::browseRecentStations()
+{
+    m_hasActivatedBrowse = true;
+    setStationSource(StationSource::Recent);
+    m_canLoadMoreStations = false;
+    m_stations = m_store->recentStations();
     Q_EMIT stationsChanged(m_stations, true);
 }
 
@@ -761,6 +776,10 @@ void RadioBrowserController::handleSavedStationsChanged(const RadioStationList& 
                                                         const SavedStationChange change)
 {
     Q_EMIT savedStationsChanged(stations);
+    if(browsingRecentStations()) {
+        browseRecentStations();
+        return;
+    }
     if(m_stationSource != StationSource::SavedStations) {
         return;
     }
@@ -892,8 +911,10 @@ void RadioBrowserController::handleCurrentTrackChanged(const Track& track)
         return;
     }
 
-    m_store->recordPlayed(m_currentStation);
-    reportStationClick(m_currentStation);
+    if(m_trackPlays) {
+        m_store->recordPlayed(m_currentStation);
+        reportStationClick(m_currentStation);
+    }
     Q_EMIT currentStationChanged(m_currentStation);
 }
 

@@ -453,8 +453,31 @@ QFuture<RadioStationStore::ImportResult> RadioStationStore::importStations(const
     });
 }
 
+RadioStationList RadioStationStore::recentStations() const
+{
+    auto recent = m_recentStations;
+    auto saved = m_savedStations;
+    std::ranges::sort(saved, std::greater{}, &RadioStation::lastPlayed);
+    for(const auto& station : saved) {
+        if(recent.size() >= 50) {
+            break;
+        }
+        if(station.lastPlayed > 0 && std::ranges::none_of(recent, [&](const auto& item) {
+               return item.sameCurrentStationIdentity(station);
+           })) {
+            recent.push_back(station);
+        }
+    }
+    return recent;
+}
+
 void RadioStationStore::recordPlayed(const RadioStation& station)
 {
+    std::erase_if(m_recentStations, [&](const auto& item) { return item.sameCurrentStationIdentity(station); });
+    m_recentStations.insert(m_recentStations.begin(), station);
+    if(m_recentStations.size() > 50) {
+        m_recentStations.pop_back();
+    }
     dispatch([station, playedAt = QDateTime::currentMSecsSinceEpoch()](RadioStationStoreState& state) {
         state.recordPlayed(station, playedAt);
     });

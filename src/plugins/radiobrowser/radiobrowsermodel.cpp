@@ -203,6 +203,10 @@ QVariant RadioBrowserModel::data(const QModelIndex& index, const int role) const
         }
         case SavedStationRole:
             return m_showSavedIndicators && isSavedStation(station);
+        case FavouriteRole:
+            return isSavedStation(station);
+        case CountryCodeRole:
+            return station.countryCode;
         case CurrentStationRole:
             return isCurrentStation(station);
         default:

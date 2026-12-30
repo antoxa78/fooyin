@@ -18,6 +18,9 @@
  */
 
 #include "radiobrowserwidget.h"
+#include <QMouseEvent>
+#include <QTimer>
+#include <core/player/playercontroller.h>
 
 #include "radiobrowserconfigdialog.h"
 #include "radiobrowsercontextmenu.h"
@@ -245,6 +248,39 @@ RadioBrowserWidget::RadioBrowserWidget(RadioBrowserController* controller, Actio
     m_resultsView->setProperty("accent_item_selection", true);
     m_resultsView->setModel(m_model);
     m_resultsView->setItemDelegate(m_delegate);
+    auto* pulse = new QTimer(this);
+    pulse->setInterval(140);
+    connect(pulse, &QTimer::timeout, this, [this] {
+        if(isVisible() && m_resultsView->viewMode() == ExpandedTreeView::ViewMode::Tree) {
+            auto* viewport = m_resultsView->viewport();
+            const auto first = m_resultsView->indexAt(QPoint{1, 1});
+            if(!first.isValid()) return;
+            for(int row = first.row(); row < m_model->rowCount({}); ++row) {
+                const auto index = m_model->index(row, Station);
+                const auto rect = m_resultsView->visualRect(index);
+                if(!rect.isValid() || rect.top() >= viewport->height()) break;
+                if(index.data(RadioBrowserModel::CurrentStationRole).toBool()) {
+                    viewport->update(rect);
+                    break;
+                }
+            }
+        }
+    });
+    const auto syncPulse = [this, playerController, pulse] {
+        if(m_resultsView->property("browserRows").toBool() && playerController
+           && playerController->playState() == Player::PlayState::Playing
+           && !m_controller->currentStation().effectiveStreamUrl().isEmpty()) {
+            pulse->start();
+        }
+        else {
+            pulse->stop();
+        }
+    };
+    if(playerController) {
+        connect(playerController, &PlayerController::playStateChanged, this, syncPulse);
+    }
+    connect(m_controller, &RadioBrowserController::currentStationChanged, this, syncPulse);
+    connect(this, &RadioBrowserWidget::configChanged, this, syncPulse);
     m_model->setIconProvider(m_controller->iconProvider());
     m_model->setSavedStations(m_controller->savedStations());
     m_resultsView->setDragDropMode(QAbstractItemView::DragOnly);
@@ -865,6 +901,54 @@ void RadioBrowserWidget::showEvent(QShowEvent* event)
 void RadioBrowserWidget::openConfigDialog()
 {
     showConfigDialog(new RadioBrowserConfigDialog(this, this), Qt::NonModal);
+}
+
+QIcon RadioBrowserWidget::stationIcon(const RadioStation& station) const
+{
+    return m_model->stationIcon(station);
+}
+
+void RadioBrowserWidget::setBrowserRows(bool compact)
+{
+    m_resultsView->setProperty("browserRows", true);
+    m_resultsView->setMouseTracking(true);
+    m_resultsView->viewport()->installEventFilter(this);
+    auto config = m_viewConfig;
+    config.rowHeight = compact ? 36 : 56;
+    config.iconSize = compact ? QSize{28, 28} : QSize{40, 40};
+    config.iconCornerRadius = 16;
+    config.alternatingRows = false;
+    setViewConfig(config);
+}
+
+bool RadioBrowserWidget::eventFilter(QObject* watched, QEvent* event)
+{
+    if(watched == m_resultsView->viewport() && m_resultsView->viewMode() == ExpandedTreeView::ViewMode::Tree
+       && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick)) {
+        auto* mouse = static_cast<QMouseEvent*>(event);
+        const QPoint pos = mouse->position().toPoint();
+        const auto index = m_resultsView->indexAt(pos);
+        if(mouse->button() == Qt::LeftButton && index.isValid() && index.column() == Station) {
+            const QRect rect = m_resultsView->visualRect(index);
+            const int x = m_resultsView->isRightToLeft() ? rect.right() - pos.x() : pos.x() - rect.left();
+            const bool favourite = x >= rect.width() - 32;
+            if(favourite || (m_viewConfig.showIcons && x < (rect.height() >= 50 ? 48 : 36))) {
+                if(event->type() == QEvent::MouseButtonPress) {
+                    m_resultsView->selectionModel()->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect
+                                                                          | QItemSelectionModel::Rows);
+                    if(favourite) {
+                        if(index.data(RadioBrowserModel::FavouriteRole).toBool()) removeSelectedStations();
+                        else saveSelectedStation();
+                    }
+                    else {
+                        executeResolvedAction(TrackAction::Play, true);
+                    }
+                }
+                return true;
+            }
+        }
+    }
+    return RadioWidget::eventFilter(watched, event);
 }
 
 void RadioBrowserWidget::handleIconSizeChanged(const QSize& size)

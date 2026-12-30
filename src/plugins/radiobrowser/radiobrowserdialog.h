@@ -24,7 +24,7 @@
 #include <memory>
 
 class QShowEvent;
-class QTabWidget;
+class QStackedWidget;
 
 namespace Fooyin {
 class ActionManager;
@@ -64,7 +64,7 @@ private:
     void focusCurrentPage();
 
     SettingsManager* m_settings;
-    QTabWidget* m_tabs;
+    QStackedWidget* m_tabs;
     RadioSearch* m_searchFilterBar;
     RadioBrowserController* m_searchController;
     RadioBrowserController* m_savedStationsController;

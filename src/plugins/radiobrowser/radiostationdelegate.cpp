@@ -28,6 +28,7 @@
 #include <gui/widgets/widgetbackground.h>
 
 #include <QApplication>
+#include <QDateTime>
 #include <QIcon>
 #include <QImage>
 #include <QPainter>
@@ -384,8 +385,14 @@ void drawColumnItem(QPainter* painter, const QStyleOptionViewItem& option, const
     QStyleOptionViewItem opt{option};
     opt.text.clear();
 
-    const bool hasIcon       = !icon.isNull();
-    const bool hasSavedBadge = index.column() == Station && index.data(RadioBrowserModel::SavedStationRole).toBool();
+    const bool browser = opt.widget && opt.widget->property("browserRows").toBool();
+    const bool station = browser && index.column() == Station;
+    const bool comfortable = opt.rect.height() >= 50;
+    const bool hasIcon = !icon.isNull();
+    const bool hasSavedBadge = !browser && index.column() == Station && index.data(RadioBrowserModel::SavedStationRole).toBool();
+    if(station) {
+        opt.decorationSize = comfortable ? QSize{40, 40} : QSize{28, 28};
+    }
 
     if(hasIcon) {
         opt.icon = {};
@@ -397,9 +404,27 @@ void drawColumnItem(QPainter* painter, const QStyleOptionViewItem& option, const
 
     if(hasIcon) {
         drawIconInRect(painter, opt, icon, columnIconRect(opt), iconRadius, true);
+        if(station && (opt.state & QStyle::State_MouseOver)) {
+            const auto art = columnIconRect(opt);
+            painter->setRenderHint(QPainter::Antialiasing);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(QColor{0, 0, 0, 155});
+            painter->drawRoundedRect(art, 6, 6);
+            const QPoint c = art.center();
+            painter->setBrush(Qt::white);
+            painter->drawPolygon(QPolygon{c + QPoint{-4, -7}, c + QPoint{7, 0}, c + QPoint{-4, 7}});
+        }
     }
 
     QRect textRect = columnTextRect(opt, hasIcon, hasSavedBadge);
+    if(station) {
+        const QRect heart{opt.rect.right() - 25, opt.rect.center().y() - 9, 18, 18};
+        Gui::drawItemViewIcon(painter, opt, Gui::iconFromTheme(index.data(RadioBrowserModel::FavouriteRole).toBool()
+                                                                   ? "love" : "unlove"),
+                              QStyle::visualRect(opt.direction, opt.rect, heart));
+        if(opt.direction == Qt::RightToLeft) textRect.adjust(32, 0, 0, 0);
+        else textRect.adjust(0, 0, -32, 0);
+    }
     if(index.column() == Station && index.data(RadioBrowserModel::CurrentStationRole).toBool()) {
         const int size = std::min(BadgeCellSize, textRect.height());
         QRect playingRect{textRect.left(), textRect.top() + ((textRect.height() - size) / 2), size, size};
@@ -410,11 +435,59 @@ void drawColumnItem(QPainter* painter, const QStyleOptionViewItem& option, const
         else {
             textRect.setLeft(playingRect.right() + ColumnIconPadding);
         }
-        Gui::drawItemViewIcon(painter, opt, Gui::iconFromTheme(Constants::Icons::Play), playingRect);
+        if(station) {
+            const auto phase = QDateTime::currentMSecsSinceEpoch() / 140;
+            for(int i = 0; i < 3; ++i) {
+                const int height = 4 + 3 * std::abs(int((phase + i * 2) % 6) - 3);
+                painter->fillRect(playingRect.left() + i * 4, playingRect.bottom() - height, 3, height,
+                                  opt.palette.color(opt.state & QStyle::State_Selected ? QPalette::HighlightedText
+                                                                                       : QPalette::Text));
+            }
+        }
+        else {
+            Gui::drawItemViewIcon(painter, opt, Gui::iconFromTheme(Constants::Icons::Play), playingRect);
+        }
     }
 
-    const QString text = index.data(Qt::DisplayRole).toString();
-    drawElidedText(painter, opt, textRect, text, Qt::AlignLeading, QPalette::Text, opt.font);
+    QString text = index.data(Qt::DisplayRole).toString();
+    QFont font{opt.font};
+    if(station) {
+        font.setBold(true);
+        const auto tags = index.data(RadioBrowserModel::TagsRole).toString().split(u',', Qt::SkipEmptyParts);
+        if(comfortable && !tags.empty() && opt.fontMetrics.height() * 2 <= textRect.height()) {
+            QRect sub = textRect;
+            sub.setTop(textRect.center().y() + 1);
+            sub.setHeight(opt.fontMetrics.height());
+            textRect.setBottom(sub.top() - 2);
+            textRect.setTop(textRect.bottom() - opt.fontMetrics.height());
+            QFont smaller{opt.font};
+            smaller.setPixelSize(std::max(10, opt.fontMetrics.height() * 2 / 3));
+            painter->setOpacity(0.75);
+            drawElidedText(painter, opt, sub, tags.mid(0, 3).join(QStringLiteral(" · ")).simplified(),
+                           Qt::AlignLeading, QPalette::Text, smaller);
+            painter->setOpacity(1);
+        }
+    }
+    else if(browser && index.column() == Country) {
+        const auto code = index.data(RadioBrowserModel::CountryCodeRole).toString().toUpper();
+        if(code.size() == 2 && code[0] >= u'A' && code[0] <= u'Z' && code[1] >= u'A' && code[1] <= u'Z') {
+            const char32_t flag[]{0x1f1e6u + code[0].unicode() - 'A', 0x1f1e6u + code[1].unicode() - 'A'};
+            text.prepend(QString::fromUcs4(flag, 2) + QStringLiteral("  "));
+        }
+    }
+    else if(browser && index.column() == Codec && !text.isEmpty()) {
+        textRect.setWidth(std::min(textRect.width(), QFontMetrics{font}.horizontalAdvance(text) + 18));
+        textRect.setHeight(opt.fontMetrics.height() + 5);
+        textRect.moveCenter(QPoint{textRect.center().x(), opt.rect.center().y()});
+        QColor tint = opt.palette.color(QPalette::Text);
+        tint.setAlpha(23);
+        painter->setBrush(tint);
+        painter->setPen(Qt::NoPen);
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->drawRoundedRect(textRect, 6, 6);
+        textRect.adjust(7, 0, -7, 0);
+    }
+    drawElidedText(painter, opt, textRect, text, Qt::AlignLeading, QPalette::Text, font);
     if(hasSavedBadge) {
         drawStationBadge(painter, opt, columnBadgeRect(opt), Constants::Icons::Bookmarks);
     }

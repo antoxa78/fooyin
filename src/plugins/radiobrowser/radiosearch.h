@@ -30,6 +30,8 @@
 
 class QAction;
 class QComboBox;
+class QCheckBox;
+class QToolButton;
 class QFrame;
 class QGridLayout;
 class QHBoxLayout;
@@ -76,11 +78,17 @@ public:
 
     void saveFilterSettings();
     void refreshThemeIcons();
+    QWidget* createFilterChips(QWidget* parent);
+    void showCountries();
+    void showLanguages();
+    void showGenres();
+    void setHideBroken(bool hide);
 
 Q_SIGNALS:
     void filterChanged();
     void categoryRetryRequested(Fooyin::RadioBrowser::RadioCategoryType type);
     void resetTriggered();
+    void hideBrokenChanged(bool hide);
 
 private:
     struct FilterGroup
@@ -88,6 +96,7 @@ private:
         QLabel* label{nullptr};
         ToolButton* clearButton{nullptr};
         ToolButton* pinButton{nullptr};
+        QPointer<QToolButton> chip;
         bool pinned{false};
     };
 
@@ -176,10 +185,13 @@ private:
     QWidget* m_popupActions;
     ToolButton* m_popupSaveFiltersButton;
     ToolButton* m_popupResetFiltersButton;
+    ToolButton* m_resetFiltersButton;
     QPointer<QWidget> m_pinnedFiltersWidget;
     QPointer<QHBoxLayout> m_pinnedFiltersLayout;
     QFrame* m_filterPopup;
     QGridLayout* m_popupFiltersLayout;
+    QPointer<QWidget> m_chips;
+    QCheckBox* m_hideBroken;
     std::array<FilterGroup, static_cast<size_t>(FilterControl::Count)> m_filterGroups;
     FilterState m_state;
     std::unordered_map<QString, QString> m_genreNames;

@@ -88,6 +88,9 @@ public:
     void setApplySearchOnLoad(bool enabled);
     void connectFilterBar(RadioSearch* filterBar);
     void focusStations();
+    void setBrowserRows(bool compact);
+    [[nodiscard]] QIcon stationIcon(const RadioStation& station) const;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
     void addCustomStation();
     void importSavedStations();

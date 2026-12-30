@@ -51,7 +51,7 @@ class RadioBrowserController : public QObject
 public:
     explicit RadioBrowserController(std::shared_ptr<NetworkAccessManager> network, SettingsManager* settings,
                                     PlayerController* playerController, std::shared_ptr<PlaylistLoader> playlistLoader,
-                                    RadioStationStore* store, QObject* parent = nullptr);
+                                    RadioStationStore* store, QObject* parent = nullptr, bool trackPlays = true);
 
     [[nodiscard]] RadioStationList stations() const;
     [[nodiscard]] RadioStationList savedStations() const;
@@ -89,6 +89,8 @@ public:
 
     void browseCategory(const RadioCategory& category);
     void browseSavedStations();
+    void browseRecentStations();
+    [[nodiscard]] bool browsingRecentStations() const { return m_stationSource == StationSource::Recent; }
 
     [[nodiscard]] bool canLoadMoreStations() const;
     void loadMoreStations();
@@ -144,7 +146,8 @@ private:
     enum class StationSource
     {
         SearchResults,
-        SavedStations
+        SavedStations,
+        Recent
     };
 
     enum class StationRequestMode
@@ -224,6 +227,7 @@ private:
     bool m_currentRequestUpdatesLatestSearch;
     bool m_hideBroken;
     bool m_sendClicks;
+    bool m_trackPlays;
 };
 } // namespace RadioBrowser
 } // namespace Fooyin

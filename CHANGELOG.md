@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.17.0k] (2026-12-30)
+
+- **Radio Browser:** Use the collapsible sidebar to open My Stations, Recently Played, Search, Popular and Trending, or choose a country, genre or language. Recently Played shows up to 50 stations. Only saved stations retain playback history across restarts.
+- **Station list:** Choose compact or comfortable rows. Click artwork to play and the heart to add or remove a favourite. The optional playback bar includes play/pause and volume controls. Right-click the sidebar to toggle it.
+- **Filters:** Remove individual filters or clear the active filters while keeping saved settings. **Save filter settings** excludes search text. **Reset filters** clears the saved settings too.
+
 ## [0.17.0j] (2026-12-29)
 
 - **Radio Browser:** Highlight active filters, list their values on hover, separate save and reset actions, and show the saved station count.
