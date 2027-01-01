@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.17.0p] (2027-01-01)
+
+### Fixes
+
+- **CUE sheets**
+  - Opening a CUE sheet from **File → Open files…** now loads the separate tracks even when the backing image is already indexed as a standalone library track, without creating duplicate records.
+  - Explicit CUE sheets take precedence over their backing files and preserve multi-file CUE track order.
+
+## [0.17.0o] (2026-12-30)
+
+### Improvements
+
+- **Performance**
+  - Reduce Radio Browser painting and sorting overhead with cached saved-station lookups, precomputed sort keys, cached icon statistics, and fewer temporary string allocations.
+  - Avoid regenerating notification play/pause and volume icons when their state has not changed.
+  - Cache bundled theme icons and spectrum band ranges, and copy visualisation PCM ring-buffer data in contiguous chunks.
+
 ## [0.17.0n] (2026-12-30)
 
 - **Radio Browser:** Previous and Next buttons in the playback bar switch stations within the current My Stations, Recently Played, or search results list, wrapping at the ends. The transport controls are centered in the bar.

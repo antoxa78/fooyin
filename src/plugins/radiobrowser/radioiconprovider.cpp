@@ -78,9 +78,9 @@ bool isReasonableImageSize(const QSize& size)
     return static_cast<qint64>(size.width()) * static_cast<qint64>(size.height()) <= MaxDecodedPixels;
 }
 
-QString faviconUrl(const Fooyin::RadioBrowser::RadioStation& station)
+QStringView faviconUrl(const Fooyin::RadioBrowser::RadioStation& station)
 {
-    return station.favicon.trimmed();
+    return QStringView{station.favicon}.trimmed();
 }
 
 int normalisedIconSize(const int size)
@@ -88,9 +88,14 @@ int normalisedIconSize(const int size)
     return std::clamp(size, MinIconSize, MaxIconSize);
 }
 
-QString iconCacheKey(const QString& favicon, const int size)
+QString iconCacheKey(const QStringView favicon, const int size)
 {
-    return u"%1#%2"_s.arg(favicon, QString::number(normalisedIconSize(size)));
+    QString key;
+    key.reserve(favicon.size() + 5);
+    key.append(favicon);
+    key.append(u'#');
+    key.append(QString::number(normalisedIconSize(size)));
+    return key;
 }
 
 int pixmapCost(const QPixmap& pixmap)
@@ -120,9 +125,13 @@ RadioIconProvider::~RadioIconProvider()
 
 QIcon RadioIconProvider::icon(const RadioStation& station, int size) const
 {
-    const QString favicon = faviconUrl(station);
-    const int iconSize    = normalisedIconSize(size);
-    const QString key     = iconCacheKey(favicon, iconSize);
+    const QStringView favicon = faviconUrl(station);
+    if(favicon.isEmpty()) {
+        return {};
+    }
+
+    const int iconSize = normalisedIconSize(size);
+    const QString key  = iconCacheKey(favicon, iconSize);
 
     if(const auto pinned = m_pinnedIcons.find(key); pinned != m_pinnedIcons.cend()) {
         return pinned->second;
@@ -157,7 +166,7 @@ void RadioIconProvider::setVisibleIcons(QObject* owner, const RadioStationList& 
 
     std::set<QString> keys;
     for(const RadioStation& station : stations) {
-        const QString favicon = faviconUrl(station);
+        const QStringView favicon = faviconUrl(station);
         if(!favicon.isEmpty()) {
             keys.emplace(iconCacheKey(favicon, size));
         }
@@ -178,7 +187,11 @@ void RadioIconProvider::setVisibleIcons(QObject* owner, const RadioStationList& 
     pruneQueuedRequests();
 
     for(const RadioStation& station : stations) {
-        const QString key = iconCacheKey(faviconUrl(station), size);
+        const QStringView favicon = faviconUrl(station);
+        if(favicon.isEmpty()) {
+            continue;
+        }
+        const QString key = iconCacheKey(favicon, size);
         if(const QIcon cachedIcon = icon(station, size); !cachedIcon.isNull()) {
             pinLoadedIcon(key, cachedIcon);
         }
@@ -212,7 +225,7 @@ void RadioIconProvider::startNextRequests()
 
         const QUrl url{iconRequest.favicon};
         if(!url.isValid() || (url.scheme() != "http"_L1 && url.scheme() != "https"_L1)) {
-            const QString key = iconCacheKey(iconRequest.favicon, iconRequest.size);
+            const QString key = iconCacheKey(QStringView{iconRequest.favicon}, iconRequest.size);
             markFailed(iconRequest.favicon);
             m_pending.erase(key);
             m_unscopedPending.erase(key);
@@ -249,7 +262,7 @@ void RadioIconProvider::handleReply(QNetworkReply* reply)
     const IconRequest iconRequest = m_replies.at(reply);
     const QString favicon         = iconRequest.favicon;
     const int iconSize            = normalisedIconSize(iconRequest.size);
-    const QString cacheKey        = iconCacheKey(favicon, iconSize);
+    const QString cacheKey        = iconCacheKey(QStringView{favicon}, iconSize);
     m_replies.erase(reply);
     m_pending.erase(cacheKey);
     m_unscopedPending.erase(cacheKey);
@@ -320,7 +333,7 @@ void RadioIconProvider::handleReply(QNetworkReply* reply)
 void RadioIconProvider::finishFailedReply(QNetworkReply* reply, const QString& favicon)
 {
     if(const auto request = m_replies.find(reply); request != m_replies.end()) {
-        const QString key = iconCacheKey(request->second.favicon, request->second.size);
+        const QString key = iconCacheKey(QStringView{request->second.favicon}, request->second.size);
         m_pending.erase(key);
         m_unscopedPending.erase(key);
         m_replies.erase(request);
@@ -334,13 +347,17 @@ void RadioIconProvider::finishFailedReply(QNetworkReply* reply, const QString& f
 
 void RadioIconProvider::queueIcon(const RadioStation& station, int size, const bool unscoped)
 {
-    const QString favicon = faviconUrl(station);
-
-    if(favicon.isEmpty() || !icon(station, size).isNull() || m_failed.contains(favicon)) {
+    const QStringView faviconView = faviconUrl(station);
+    if(faviconView.isEmpty() || !icon(station, size).isNull()) {
         return;
     }
 
-    const QString cacheKey = iconCacheKey(favicon, size);
+    const QString favicon = faviconView.toString();
+    if(m_failed.contains(favicon)) {
+        return;
+    }
+
+    const QString cacheKey = iconCacheKey(faviconView, size);
 
     if(m_pending.contains(cacheKey)) {
         if(unscoped) {
@@ -363,7 +380,7 @@ void RadioIconProvider::queueIcon(const RadioStation& station, int size, const b
 void RadioIconProvider::pruneQueuedRequests()
 {
     std::erase_if(m_queue, [this](const IconRequest& request) {
-        const QString key = iconCacheKey(request.favicon, request.size);
+        const QString key = iconCacheKey(QStringView{request.favicon}, request.size);
         if(isVisible(key) || m_unscopedPending.contains(key)) {
             return false;
         }
@@ -374,8 +391,9 @@ void RadioIconProvider::pruneQueuedRequests()
 
 void RadioIconProvider::prioritiseQueuedRequests()
 {
-    std::ranges::stable_partition(
-        m_queue, [this](const IconRequest& request) { return isVisible(iconCacheKey(request.favicon, request.size)); });
+    std::ranges::stable_partition(m_queue, [this](const IconRequest& request) {
+        return isVisible(iconCacheKey(QStringView{request.favicon}, request.size));
+    });
 }
 
 void RadioIconProvider::rebuildPinnedIcons()
@@ -397,6 +415,8 @@ void RadioIconProvider::rebuildPinnedIcons()
             }
         }
     }
+
+    m_visibleIconKeysUnion = std::move(visibleKeys);
 }
 
 void RadioIconProvider::pinLoadedIcon(const QString& key, const QIcon& icon)
@@ -408,8 +428,7 @@ void RadioIconProvider::pinLoadedIcon(const QString& key, const QIcon& icon)
 
 bool RadioIconProvider::isVisible(const QString& key) const
 {
-    return std::ranges::any_of(m_visibleIconKeys | std::views::values,
-                               [&key](const std::set<QString>& keys) { return keys.contains(key); });
+    return m_visibleIconKeysUnion.contains(key);
 }
 
 void RadioIconProvider::markFailed(const QString& favicon)

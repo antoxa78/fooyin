@@ -29,6 +29,9 @@
 #include <QDebug>
 #include <QPromise>
 
+#include <unordered_map>
+#include <unordered_set>
+
 using namespace Qt::StringLiterals;
 
 namespace Fooyin::RadioBrowser {
@@ -159,7 +162,17 @@ void RadioStationStoreState::removeStation(const RadioStation& station)
 
 void RadioStationStoreState::reorderStations(const RadioStationList& stations)
 {
-    std::set<QString> keys;
+    std::unordered_map<QString, size_t> savedIndexByKey;
+    savedIndexByKey.reserve(m_savedStations.size());
+    for(size_t index{0}; index < m_savedStations.size(); ++index) {
+        const QString key = stationKey(m_savedStations[index]);
+        if(!key.isEmpty()) {
+            savedIndexByKey.emplace(std::move(key), index);
+        }
+    }
+
+    std::unordered_set<QString> keys;
+    keys.reserve(stations.size());
     RadioStationList reordered;
     reordered.reserve(m_savedStations.size());
     for(const RadioStation& station : stations) {
@@ -167,10 +180,8 @@ void RadioStationStoreState::reorderStations(const RadioStationList& stations)
         if(key.isEmpty() || !keys.emplace(key).second) {
             return;
         }
-        const auto saved = std::ranges::find_if(
-            m_savedStations, [&key](const RadioStation& candidate) { return stationKey(candidate) == key; });
-        if(saved != m_savedStations.end()) {
-            reordered.push_back(*saved);
+        if(const auto saved = savedIndexByKey.find(key); saved != savedIndexByKey.end()) {
+            reordered.push_back(m_savedStations[saved->second]);
         }
     }
     // Keep stations added since the UI captured its order, and use current playback statistics.
@@ -399,12 +410,12 @@ bool RadioStationStore::isReady() const
     return m_ready;
 }
 
-RadioStationList RadioStationStore::savedStations() const
+const RadioStationList& RadioStationStore::savedStations() const
 {
     return m_savedStations;
 }
 
-RadioSavedSearchList RadioStationStore::savedSearches() const
+const RadioSavedSearchList& RadioStationStore::savedSearches() const
 {
     return m_savedSearches;
 }
@@ -456,16 +467,30 @@ QFuture<RadioStationStore::ImportResult> RadioStationStore::importStations(const
 RadioStationList RadioStationStore::recentStations() const
 {
     auto recent = m_recentStations;
-    auto saved = m_savedStations;
-    std::ranges::sort(saved, std::greater{}, &RadioStation::lastPlayed);
-    for(const auto& station : saved) {
+    if(recent.size() >= 50) {
+        return recent;
+    }
+
+    std::vector<const RadioStation*> saved;
+    saved.reserve(m_savedStations.size());
+    for(const RadioStation& station : m_savedStations) {
+        if(station.lastPlayed > 0) {
+            saved.push_back(&station);
+        }
+    }
+
+    std::ranges::sort(saved, [](const RadioStation* lhs, const RadioStation* rhs) {
+        return lhs->lastPlayed > rhs->lastPlayed;
+    });
+
+    for(const RadioStation* station : saved) {
         if(recent.size() >= 50) {
             break;
         }
-        if(station.lastPlayed > 0 && std::ranges::none_of(recent, [&](const auto& item) {
-               return item.sameCurrentStationIdentity(station);
+        if(std::ranges::none_of(recent, [&](const auto& item) {
+               return item.sameCurrentStationIdentity(*station);
            })) {
-            recent.push_back(station);
+            recent.push_back(*station);
         }
     }
     return recent;

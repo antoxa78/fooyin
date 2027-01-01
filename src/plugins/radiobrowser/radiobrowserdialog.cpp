@@ -235,8 +235,9 @@ RadioBrowserDialog::RadioBrowserDialog(std::shared_ptr<NetworkAccessManager> net
     auto* count = new QLabel(tr("Stations"), searchPage);
     tools->addWidget(count);
     tools->addStretch();
-    connect(m_searchController, &RadioBrowserController::stationsChanged, count, [this, count] {
-        count->setText(tr("Stations: %L1").arg(m_searchController->stations().size()));
+    connect(m_searchController, &RadioBrowserController::stationsChanged, count,
+            [this, count](const RadioStationList& stations) {
+        count->setText(tr("Stations: %L1").arg(stations.size()));
     });
     auto* sort = new QComboBox(searchPage);
     sort->addItem(tr("Popular"), u"clickcount"_s);
@@ -519,31 +520,31 @@ QWidget* RadioBrowserDialog::createPlaybackBar(PlayerController* playerControlle
         info->setToolTip(Qt::convertFromPlainText(info->text()));
         info->setVisible(!details.empty());
     };
-    const auto adjacentStation = [this](int step) -> std::optional<RadioStation> {
+    const auto adjacentStation = [this](int step) -> const RadioStation* {
         const bool searchPage = m_tabs->currentIndex() == SearchTabIndex;
         const RadioBrowserController* controller = searchPage ? m_searchController : m_savedStationsController;
-        const RadioStationList stations = controller->stations();
+        const RadioStationList& stations = controller->stations();
         if(stations.empty()) {
-            return {};
+            return nullptr;
         }
-        const RadioStation current = m_searchController->currentStation();
+        const RadioStation& current = m_searchController->currentStation();
         const auto currentIt
             = std::find_if(stations.cbegin(), stations.cend(),
                            [&current](const RadioStation& station) { return station.sameCurrentStationIdentity(current); });
         if(stations.size() == 1 && currentIt != stations.cend()) {
-            return {};
+            return nullptr;
         }
         if(currentIt == stations.cend()) {
-            return step > 0 ? stations.front() : stations.back();
+            return step > 0 ? &stations.front() : &stations.back();
         }
         const auto index = static_cast<size_t>(std::distance(stations.cbegin(), currentIt));
         const size_t count = stations.size();
         const size_t target = step > 0 ? (index + 1) % count : (index + count - 1) % count;
-        return stations[target];
+        return &stations[target];
     };
     const auto updateNavigation = [=, this] {
-        previous->setEnabled(adjacentStation(-1).has_value());
-        next->setEnabled(adjacentStation(1).has_value());
+        previous->setEnabled(adjacentStation(-1) != nullptr);
+        next->setEnabled(adjacentStation(1) != nullptr);
     };
     const auto updateBar = [=, this] {
         const auto station = m_searchController->currentStation();
@@ -561,7 +562,7 @@ QWidget* RadioBrowserDialog::createPlaybackBar(PlayerController* playerControlle
         art->setPixmap(m_searchWidget->stationIcon(station).pixmap(art->size(), art->devicePixelRatioF()));
     };
     const auto playAdjacent = [this, adjacentStation](int step) {
-        const auto station = adjacentStation(step);
+        const RadioStation* station = adjacentStation(step);
         if(!station) {
             return;
         }

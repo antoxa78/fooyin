@@ -391,16 +391,30 @@ void PlayerVisualiser::updateSpectrumTargets()
     const double frequencyRatio = maxFrequency / MinFrequencyHz;
     const int bandCount         = static_cast<int>(m_spectrumTargets.size());
 
-    for(int band{0}; band < bandCount; ++band) {
-        const double lowFrequency
-            = MinFrequencyHz * std::pow(frequencyRatio, static_cast<double>(band) / bandCount);
-        const double highFrequency
-            = MinFrequencyHz * std::pow(frequencyRatio, static_cast<double>(band + 1) / bandCount);
+    if(m_bandMapSampleRate != m_spectrumFrame.sampleRate || m_bandMapFftSize != m_spectrumFrame.fftSize
+       || static_cast<int>(m_spectrumBandRanges.size()) != bandCount) {
+        m_spectrumBandRanges.resize(static_cast<size_t>(bandCount));
 
-        const auto startBin
-            = std::clamp(static_cast<size_t>(std::floor(lowFrequency / binWidth)), size_t{1}, bins.size() - 1);
-        const auto endBin
-            = std::clamp(static_cast<size_t>(std::ceil(highFrequency / binWidth)), startBin + 1, bins.size());
+        for(int band{0}; band < bandCount; ++band) {
+            const double lowFrequency
+                = MinFrequencyHz * std::pow(frequencyRatio, static_cast<double>(band) / bandCount);
+            const double highFrequency
+                = MinFrequencyHz * std::pow(frequencyRatio, static_cast<double>(band + 1) / bandCount);
+
+            const auto startBin
+                = std::clamp(static_cast<size_t>(std::floor(lowFrequency / binWidth)), size_t{1}, bins.size() - 1);
+            const auto endBin
+                = std::clamp(static_cast<size_t>(std::ceil(highFrequency / binWidth)), startBin + 1, bins.size());
+
+            m_spectrumBandRanges[static_cast<size_t>(band)] = {.startBin = startBin, .endBin = endBin};
+        }
+
+        m_bandMapSampleRate = m_spectrumFrame.sampleRate;
+        m_bandMapFftSize    = m_spectrumFrame.fftSize;
+    }
+
+    for(int band{0}; band < bandCount; ++band) {
+        const auto [startBin, endBin] = m_spectrumBandRanges[static_cast<size_t>(band)];
 
         float maxMagnitude{0.0F};
         for(size_t bin{startBin}; bin < endBin; ++bin) {

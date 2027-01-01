@@ -64,8 +64,8 @@ public:
     ~RadioStationStore() override;
 
     [[nodiscard]] bool isReady() const;
-    [[nodiscard]] RadioStationList savedStations() const;
-    [[nodiscard]] RadioSavedSearchList savedSearches() const;
+    [[nodiscard]] const RadioStationList& savedStations() const;
+    [[nodiscard]] const RadioSavedSearchList& savedSearches() const;
     [[nodiscard]] bool isSaved(const RadioStation& station) const;
     [[nodiscard]] std::optional<RadioSavedSearch> savedSearchForRequest(const RadioSearchRequest& request) const;
 

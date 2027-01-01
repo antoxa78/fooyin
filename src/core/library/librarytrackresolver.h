@@ -79,6 +79,7 @@ public:
     [[nodiscard]] size_t countPlaylistTracks(const QString& path) const;
     [[nodiscard]] size_t countPlaylistTracks(const QUrl& url) const;
     [[nodiscard]] TrackList readEmbeddedPlaylistTracks(const Track& track);
+    TrackList prepareExternalCueTracks(TrackList tracks);
 
     void readCue(const QString& cue, bool onlyModified);
     void readCue(const QFileInfo& info, bool onlyModified);

@@ -77,6 +77,8 @@ private:
     QTimer* m_hideTimer;
     int m_timeoutMs{0};
     QString m_playPauseActionId;
+    QString m_playPauseIconName;
+    QString m_volumeIconName;
     bool m_canGoPrevious;
     bool m_canGoNext;
     bool m_canPlayPause;

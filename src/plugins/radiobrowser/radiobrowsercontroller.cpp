@@ -35,6 +35,8 @@
 #include <QJsonObject>
 #include <QSet>
 
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -129,19 +131,18 @@ RadioStation fallbackStationForEntry(const RadioStationM3uEntry& entry)
     return station;
 }
 
-const RadioStation* findStationByUuid(const RadioStationList& stations, const QString& uuid)
+std::unordered_map<QString, const RadioStation*> stationsByUuid(const RadioStationList& stations)
 {
-    if(uuid.trimmed().isEmpty()) {
-        return nullptr;
-    }
+    std::unordered_map<QString, const RadioStation*> result;
+    result.reserve(stations.size());
 
     for(const RadioStation& station : stations) {
-        if(station.uuid == uuid) {
-            return &station;
+        if(!station.uuid.isEmpty()) {
+            result.emplace(station.uuid, &station);
         }
     }
 
-    return nullptr;
+    return result;
 }
 } // namespace
 
@@ -213,17 +214,17 @@ RadioBrowserController::RadioBrowserController(std::shared_ptr<NetworkAccessMana
     }
 }
 
-RadioStationList RadioBrowserController::stations() const
+const RadioStationList& RadioBrowserController::stations() const
 {
     return m_stations;
 }
 
-RadioStationList RadioBrowserController::savedStations() const
+const RadioStationList& RadioBrowserController::savedStations() const
 {
     return m_store->savedStations();
 }
 
-RadioSavedSearchList RadioBrowserController::savedSearches() const
+const RadioSavedSearchList& RadioBrowserController::savedSearches() const
 {
     return m_store->savedSearches();
 }
@@ -233,7 +234,7 @@ RadioIconProvider* RadioBrowserController::iconProvider() const
     return m_iconProvider;
 }
 
-RadioStation RadioBrowserController::currentStation() const
+const RadioStation& RadioBrowserController::currentStation() const
 {
     return m_currentStation;
 }
@@ -556,9 +557,11 @@ void RadioBrowserController::importSavedStationsFromM3u(const QString& filePath,
     }
 
     QStringList uuids;
+    std::unordered_set<QString> seenUuids;
     for(const RadioStationM3uEntry& entry : readResult.entries) {
-        if(!entry.uuid.trimmed().isEmpty() && !uuids.contains(entry.uuid.trimmed())) {
-            uuids.push_back(entry.uuid.trimmed());
+        const QString uuid = entry.uuid.trimmed();
+        if(!uuid.isEmpty() && seenUuids.emplace(uuid).second) {
+            uuids.push_back(uuid);
         }
     }
 
@@ -804,9 +807,16 @@ void RadioBrowserController::handleStationLookupFinished(int requestId, const Ra
 
     RadioStationList importedStations;
     importedStations.reserve(pending->entries.size());
+    const auto lookup = stationsByUuid(stations);
 
     for(const RadioStationM3uEntry& entry : pending->entries) {
-        if(const RadioStation* station = findStationByUuid(stations, entry.uuid)) {
+        const RadioStation* station{nullptr};
+        if(!entry.uuid.trimmed().isEmpty()) {
+            if(const auto it = lookup.find(entry.uuid); it != lookup.end()) {
+                station = it->second;
+            }
+        }
+        if(station) {
             importedStations.emplace_back(*station);
         }
         else {

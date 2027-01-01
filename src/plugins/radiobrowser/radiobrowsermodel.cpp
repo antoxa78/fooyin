@@ -31,7 +31,9 @@
 
 #include <QIcon>
 #include <QMimeData>
+#include <QStringView>
 
+#include <numeric>
 #include <ranges>
 #include <set>
 #include <utility>
@@ -68,6 +70,32 @@ QString stationColumnText(const RadioStation& station, int column)
     }
 
     return {};
+}
+
+bool stationColumnHasText(const RadioStation& station, int column)
+{
+    switch(column) {
+        case Station:
+            return !QStringView{station.name}.trimmed().isEmpty();
+        case Country:
+            return !displayNameForCountry(station.country, station.countryCode).trimmed().isEmpty();
+        case Language:
+            return !QStringView{station.language}.trimmed().isEmpty();
+        case Codec:
+            return !QStringView{station.codec}.trimmed().isEmpty();
+        case Bitrate:
+            return station.bitrate > 0;
+        case Votes:
+            return station.voteCount > 0;
+        case Clicks:
+            return station.clickCount > 0;
+        case Tags:
+            return !QStringView{station.tags}.trimmed().isEmpty();
+        default:
+            break;
+    }
+
+    return false;
 }
 
 std::vector<int> decodeRows(const QMimeData* data)
@@ -122,6 +150,7 @@ RadioBrowserModel::RadioBrowserModel(QObject* parent)
     , m_iconProvider{nullptr}
     , m_placeholderIcons{MaxCachedPlaceholderBytes}
     , m_iconSize{DefaultRadioIconSize, DefaultRadioIconSize}
+    , m_iconBucketKey{QString::number(radioIconBucketSize(m_iconSize))}
     , m_iconCaptionLineCount{1}
     , m_rowHeight{0}
     , m_sortColumn{1}
@@ -154,8 +183,8 @@ QVariant RadioBrowserModel::data(const QModelIndex& index, const int role) const
     if(role == Qt::SizeHintRole && m_rowHeight > 0) {
         return QSize{0, m_rowHeight};
     }
-    if(isCurrentStation(station)) {
-        if(role == Qt::BackgroundRole || role == IconBackgroundRole) {
+    if(role == Qt::BackgroundRole || role == IconBackgroundRole) {
+        if(isCurrentStation(station)) {
             return QVariant::fromValue(m_playingBrush ? *m_playingBrush : BrushSource{Gui::defaultPlayingRowColour()});
         }
     }
@@ -496,6 +525,7 @@ void RadioBrowserModel::setIconSize(const QSize& size)
         return;
     }
 
+    m_iconBucketKey = QString::number(iconBucketSize());
     m_placeholderIcons.clear();
     m_pinnedPlaceholderIcons.clear();
     if(rowCount({}) > 0) {
@@ -551,7 +581,29 @@ void RadioBrowserModel::setShowSavedIndicators(const bool showSavedIndicators)
 
 void RadioBrowserModel::setSavedStations(const RadioStationList& stations)
 {
-    m_savedStations = stations;
+    std::unordered_set<QString> savedUuids;
+    std::unordered_set<QString> savedUrls;
+    savedUuids.reserve(stations.size());
+    savedUrls.reserve(stations.size());
+
+    for(const RadioStation& station : stations) {
+        if(!station.uuid.isEmpty()) {
+            savedUuids.emplace(station.uuid);
+        }
+        else if(!station.resolvedStreamUrl.isEmpty()) {
+            savedUrls.emplace(station.resolvedStreamUrl);
+        }
+        else if(!station.streamUrl.isEmpty()) {
+            savedUrls.emplace(station.streamUrl);
+        }
+    }
+
+    if(savedUuids == m_savedStationUuids && savedUrls == m_savedStationUrls) {
+        return;
+    }
+
+    m_savedStationUuids = std::move(savedUuids);
+    m_savedStationUrls  = std::move(savedUrls);
 
     if(rowCount({}) > 0) {
         Q_EMIT dataChanged(index(0, 0), index(rowCount({}) - 1, columnCount({}) - 1),
@@ -589,8 +641,10 @@ void RadioBrowserModel::clearSort()
 
 void RadioBrowserModel::setCurrentStation(const RadioStation& station)
 {
-    const QString currentStreamUrl = m_currentStation.effectiveStreamUrl();
-    const QString stationStreamUrl = station.effectiveStreamUrl();
+    const QString& currentStreamUrl = m_currentStation.resolvedStreamUrl.isEmpty() ? m_currentStation.streamUrl
+                                                                                   : m_currentStation.resolvedStreamUrl;
+    const QString& stationStreamUrl = station.resolvedStreamUrl.isEmpty() ? station.streamUrl
+                                                                           : station.resolvedStreamUrl;
     if(m_currentStation.uuid == station.uuid && currentStreamUrl == stationStreamUrl) {
         return;
     }
@@ -725,52 +779,84 @@ void RadioBrowserModel::sort(int column, const Qt::SortOrder order)
 
 void RadioBrowserModel::sortStations()
 {
-    if(m_sortColumn < 0) {
+    if(m_sortColumn < 0 || m_stations.empty()) {
         return;
     }
 
     StringCollator collator;
 
-    std::ranges::stable_sort(m_stations, [this, &collator](const RadioStation& lhs, const RadioStation& rhs) {
-        int compare{0};
+    const size_t stationCount = m_stations.size();
+    std::vector<size_t> order(stationCount);
+    std::iota(order.begin(), order.end(), size_t{0});
 
+    std::vector<QString> sortKeys;
+    const auto primaryKeyFor = [this](const RadioStation& station) -> QString {
         switch(m_sortColumn) {
             case Station:
-                compare = collator.compare(lhs.name, rhs.name);
-                break;
+                return station.name;
             case Country:
-                compare = collator.compare(displayNameForCountry(lhs.country, lhs.countryCode),
-                                           displayNameForCountry(rhs.country, rhs.countryCode));
-                break;
+                return displayNameForCountry(station.country, station.countryCode);
             case Language:
-                compare = collator.compare(lhs.language, rhs.language);
-                break;
+                return station.language;
             case Codec:
-                compare = collator.compare(lhs.codec, rhs.codec);
-                break;
-            case Bitrate:
-                compare = lhs.bitrate < rhs.bitrate ? -1 : (lhs.bitrate > rhs.bitrate ? 1 : 0);
-                break;
-            case Votes:
-                compare = lhs.voteCount < rhs.voteCount ? -1 : (lhs.voteCount > rhs.voteCount ? 1 : 0);
-                break;
-            case Clicks:
-                compare = lhs.clickCount < rhs.clickCount ? -1 : (lhs.clickCount > rhs.clickCount ? 1 : 0);
-                break;
+                return station.codec;
             case Tags:
-                compare = collator.compare(lhs.tags, rhs.tags);
-                break;
+                return station.tags;
             default:
-                compare = collator.compare(lhs.name, rhs.name);
-                break;
+                return station.name;
+        }
+    };
+
+    const bool stringColumn = m_sortColumn == Station || m_sortColumn == Country || m_sortColumn == Language
+                           || m_sortColumn == Codec || m_sortColumn == Tags;
+    if(stringColumn) {
+        sortKeys.reserve(stationCount);
+        for(const RadioStation& station : m_stations) {
+            sortKeys.push_back(primaryKeyFor(station));
+        }
+    }
+
+    const auto compareStations = [this, &collator, &sortKeys, stringColumn](const size_t lhsIndex,
+                                                                            const size_t rhsIndex) {
+        const RadioStation& lhs = m_stations[lhsIndex];
+        const RadioStation& rhs = m_stations[rhsIndex];
+
+        int compare{0};
+        if(stringColumn) {
+            compare = collator.compare(sortKeys[lhsIndex], sortKeys[rhsIndex]);
+        }
+        else {
+            switch(m_sortColumn) {
+                case Bitrate:
+                    compare = lhs.bitrate < rhs.bitrate ? -1 : (lhs.bitrate > rhs.bitrate ? 1 : 0);
+                    break;
+                case Votes:
+                    compare = lhs.voteCount < rhs.voteCount ? -1 : (lhs.voteCount > rhs.voteCount ? 1 : 0);
+                    break;
+                case Clicks:
+                    compare = lhs.clickCount < rhs.clickCount ? -1 : (lhs.clickCount > rhs.clickCount ? 1 : 0);
+                    break;
+                default:
+                    compare = collator.compare(lhs.name, rhs.name);
+                    break;
+            }
         }
 
-        if(compare == 0) {
+        if(compare == 0 && m_sortColumn != Station) {
             compare = collator.compare(lhs.name, rhs.name);
         }
 
         return m_sortOrder == Qt::AscendingOrder ? compare < 0 : compare > 0;
-    });
+    };
+
+    std::ranges::stable_sort(order, compareStations);
+
+    RadioStationList sorted;
+    sorted.reserve(stationCount);
+    for(const size_t index : order) {
+        sorted.push_back(std::move(m_stations[index]));
+    }
+    m_stations = std::move(sorted);
 }
 
 void RadioBrowserModel::updateIconCaptionLineCount()
@@ -781,7 +867,7 @@ void RadioBrowserModel::updateIconCaptionLineCount()
         int count{0};
 
         const auto countColumn = [&count, &station](const int column) {
-            if(!stationColumnText(station, column).trimmed().isEmpty()) {
+            if(stationColumnHasText(station, column)) {
                 ++count;
             }
         };
@@ -841,10 +927,7 @@ QIcon RadioBrowserModel::placeholderIcon(const RadioStation& station) const
     const int iconSize = iconBucketSize();
     m_placeholderIcons.insert(cacheKey, new QIcon{icon}, static_cast<qsizetype>(iconSize) * iconSize * 4);
 
-    const bool visible
-        = std::ranges::any_of(m_visiblePlaceholderKeys | std::views::values,
-                              [&cacheKey](const std::set<QString>& keys) { return keys.contains(cacheKey); });
-    if(visible) {
+    if(m_visiblePlaceholderKeysUnion.contains(cacheKey)) {
         m_pinnedPlaceholderIcons.insert_or_assign(cacheKey, icon);
     }
 
@@ -853,7 +936,13 @@ QIcon RadioBrowserModel::placeholderIcon(const RadioStation& station) const
 
 QString RadioBrowserModel::placeholderCacheKey(const RadioStation& station) const
 {
-    return u"%1#%2"_s.arg(station.uuid.isEmpty() ? station.name : station.uuid, QString::number(iconBucketSize()));
+    const QString& id = station.uuid.isEmpty() ? station.name : station.uuid;
+    QString key;
+    key.reserve(id.size() + 1 + m_iconBucketKey.size());
+    key.append(id);
+    key.append(u'#');
+    key.append(m_iconBucketKey);
+    return key;
 }
 
 void RadioBrowserModel::rebuildPinnedPlaceholderIcons()
@@ -873,17 +962,22 @@ void RadioBrowserModel::rebuildPinnedPlaceholderIcons()
             }
         }
     }
+
+    m_visiblePlaceholderKeysUnion = std::move(visibleKeys);
 }
 
 bool RadioBrowserModel::isSavedStation(const RadioStation& station) const
 {
-    const QString key = station.stationKey();
-    if(key.isEmpty()) {
-        return false;
+    if(!station.uuid.isEmpty()) {
+        return m_savedStationUuids.contains(station.uuid);
     }
-
-    return std::ranges::any_of(m_savedStations,
-                               [&key](const RadioStation& savedStation) { return savedStation.stationKey() == key; });
+    if(!station.resolvedStreamUrl.isEmpty()) {
+        return m_savedStationUrls.contains(station.resolvedStreamUrl);
+    }
+    if(!station.streamUrl.isEmpty()) {
+        return m_savedStationUrls.contains(station.streamUrl);
+    }
+    return false;
 }
 
 void RadioBrowserModel::handleIconLoaded(const QString& favicon)
@@ -892,8 +986,9 @@ void RadioBrowserModel::handleIconLoaded(const QString& favicon)
         return;
     }
 
+    const QStringView faviconView{QStringView{favicon}.trimmed()};
     for(int row{0}; std::cmp_less(row, m_stations.size()); ++row) {
-        if(m_stations.at(row).favicon.trimmed() == favicon) {
+        if(QStringView{m_stations.at(row).favicon}.trimmed() == faviconView) {
             const QString placeholderKey = placeholderCacheKey(m_stations.at(row));
             m_placeholderIcons.remove(placeholderKey);
             m_pinnedPlaceholderIcons.erase(placeholderKey);

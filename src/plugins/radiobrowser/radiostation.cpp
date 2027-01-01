@@ -22,18 +22,48 @@
 #include <core/constants.h>
 
 #include <QJsonObject>
+#include <QStringView>
 
 using namespace Qt::StringLiterals;
 
 namespace Fooyin::RadioBrowser {
+namespace {
+QStringView effectiveStreamUrlTrimmed(const RadioStation& station)
+{
+    if(!station.resolvedStreamUrl.isEmpty()) {
+        return QStringView{station.resolvedStreamUrl}.trimmed();
+    }
+    return QStringView{station.streamUrl}.trimmed();
+}
+
+bool sameTrimmedOrEmpty(QStringView lhs, QStringView rhs)
+{
+    const QStringView lhsTrimmed{lhs.trimmed()};
+    const QStringView rhsTrimmed{rhs.trimmed()};
+    return lhsTrimmed.isEmpty() || rhsTrimmed.isEmpty() || lhsTrimmed == rhsTrimmed;
+}
+} // namespace
+
 QString RadioStation::stationKey() const
 {
     if(!uuid.isEmpty()) {
-        return u"uuid:%1"_s.arg(uuid);
+        QString key;
+        key.reserve(uuid.size() + 5);
+        key.append("uuid:"_L1);
+        key.append(uuid);
+        return key;
     }
 
-    const QString url = effectiveStreamUrl();
-    return url.isEmpty() ? QString{} : u"url:%1"_s.arg(url);
+    const QString& url = resolvedStreamUrl.isEmpty() ? streamUrl : resolvedStreamUrl;
+    if(url.isEmpty()) {
+        return {};
+    }
+
+    QString key;
+    key.reserve(url.size() + 4);
+    key.append("url:"_L1);
+    key.append(url);
+    return key;
 }
 
 QString RadioStation::effectiveStreamUrl() const
@@ -43,42 +73,49 @@ QString RadioStation::effectiveStreamUrl() const
 
 QString RadioStation::searchResultKey() const
 {
-    return QStringList{
-        uuid.trimmed(),        streamUrl.trimmed(), resolvedStreamUrl.trimmed(), effectiveStreamUrl().trimmed(),
-        name.trimmed(),        codec.trimmed(),     QString::number(bitrate),    country.trimmed(),
-        countryCode.trimmed(), language.trimmed()}
-        .join(QLatin1StringView{Constants::UnitSeparator});
+    QString key;
+    key.reserve(128);
+
+    bool first{true};
+    const auto appendField = [&key, &first](QStringView value) {
+        if(!first) {
+            key.append(QLatin1StringView{Constants::UnitSeparator});
+        }
+        first = false;
+        key.append(value.trimmed());
+    };
+
+    appendField(uuid);
+    appendField(streamUrl);
+    appendField(resolvedStreamUrl);
+    appendField(effectiveStreamUrlTrimmed(*this));
+    appendField(name);
+    appendField(codec);
+    appendField(QString::number(bitrate));
+    appendField(country);
+    appendField(countryCode);
+    appendField(language);
+
+    return key;
 }
 
 bool RadioStation::samePlayableStream(const RadioStation& other) const
 {
-    const QStringList lhsUrls{streamUrl.trimmed(), resolvedStreamUrl.trimmed(), effectiveStreamUrl().trimmed()};
-    const QStringList rhsUrls{other.streamUrl.trimmed(), other.resolvedStreamUrl.trimmed(),
-                              other.effectiveStreamUrl().trimmed()};
+    const QStringView lhsStream{QStringView{streamUrl}.trimmed()};
+    const QStringView lhsResolved{QStringView{resolvedStreamUrl}.trimmed()};
+    const QStringView rhsStream{QStringView{other.streamUrl}.trimmed()};
+    const QStringView rhsResolved{QStringView{other.resolvedStreamUrl}.trimmed()};
 
-    for(const QString& lhsUrl : lhsUrls) {
-        if(lhsUrl.isEmpty()) {
-            continue;
-        }
-
-        for(const QString& rhsUrl : rhsUrls) {
-            if(!rhsUrl.isEmpty() && lhsUrl == rhsUrl) {
-                return true;
-            }
-        }
-    }
-
-    return false;
+    // effectiveStreamUrl() is always either streamUrl or resolvedStreamUrl, so it adds no new value here.
+    return (!lhsStream.isEmpty() && (lhsStream == rhsStream || lhsStream == rhsResolved))
+        || (!lhsResolved.isEmpty() && (lhsResolved == rhsStream || lhsResolved == rhsResolved));
 }
 
 bool RadioStation::hasCompatibleDetails(const RadioStation& other) const
 {
-    const auto sameText = [](const QString& lhsText, const QString& rhsText) {
-        return lhsText.trimmed().isEmpty() || rhsText.trimmed().isEmpty() || lhsText.trimmed() == rhsText.trimmed();
-    };
-
-    if(!sameText(name, other.name) || !sameText(codec, other.codec) || !sameText(country, other.country)
-       || !sameText(countryCode, other.countryCode) || !sameText(language, other.language)) {
+    if(!sameTrimmedOrEmpty(name, other.name) || !sameTrimmedOrEmpty(codec, other.codec)
+       || !sameTrimmedOrEmpty(country, other.country) || !sameTrimmedOrEmpty(countryCode, other.countryCode)
+       || !sameTrimmedOrEmpty(language, other.language)) {
         return false;
     }
 
@@ -91,8 +128,7 @@ bool RadioStation::sameCurrentStationIdentity(const RadioStation& other) const
         return hasCompatibleDetails(other);
     }
 
-    const bool hasStreamUrl
-        = !effectiveStreamUrl().trimmed().isEmpty() || !other.effectiveStreamUrl().trimmed().isEmpty();
+    const bool hasStreamUrl = !effectiveStreamUrlTrimmed(*this).isEmpty() || !effectiveStreamUrlTrimmed(other).isEmpty();
     return !hasStreamUrl && !uuid.isEmpty() && uuid == other.uuid;
 }
 

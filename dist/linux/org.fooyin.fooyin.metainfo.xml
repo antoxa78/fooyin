@@ -62,6 +62,16 @@
         </screenshot>
     </screenshots>
     <releases>
+        <release version="0.17.0p" date="2027-01-01">
+            <description>
+                <p>Fixes opening CUE sheets from the File menu when the backing image is already indexed as a standalone library track, and improves CUE track precedence and ordering.</p>
+            </description>
+        </release>
+        <release version="0.17.0o" date="2026-12-30">
+            <description>
+                <p>Reduces Radio Browser, notification, visualisation, and icon-loading overhead through caching, fewer allocations, and faster sorting and audio-buffer copies.</p>
+            </description>
+        </release>
         <release version="0.17.0n" date="2026-12-30">
             <description>
                 <p>Centers the Radio Browser playback controls, adds Previous and Next station buttons, and shows live StreamTitle metadata in the now-playing bar.</p>

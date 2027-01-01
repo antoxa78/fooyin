@@ -53,12 +53,12 @@ public:
                                     PlayerController* playerController, std::shared_ptr<PlaylistLoader> playlistLoader,
                                     RadioStationStore* store, QObject* parent = nullptr, bool trackPlays = true);
 
-    [[nodiscard]] RadioStationList stations() const;
-    [[nodiscard]] RadioStationList savedStations() const;
-    [[nodiscard]] RadioSavedSearchList savedSearches() const;
+    [[nodiscard]] const RadioStationList& stations() const;
+    [[nodiscard]] const RadioStationList& savedStations() const;
+    [[nodiscard]] const RadioSavedSearchList& savedSearches() const;
     [[nodiscard]] RadioIconProvider* iconProvider() const;
 
-    [[nodiscard]] RadioStation currentStation() const;
+    [[nodiscard]] const RadioStation& currentStation() const;
     [[nodiscard]] bool isSaved(const RadioStation& station) const;
 
     [[nodiscard]] bool hideBroken() const;

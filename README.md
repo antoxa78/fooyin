@@ -43,9 +43,10 @@ This repository is a modified fork of upstream [fooyin/fooyin](https://github.co
 - **File menu actions:** Added File → Open files… and Open folder…, with matching `openfiles` and `openfolders` script commands.
 - **Radio Browser:** Browse saved, recent, popular and trending stations from a collapsible sidebar. Click artwork to play, use the centered Previous/Next controls to switch stations, or click the heart to save a station. The now-playing bar shows live `StreamTitle` metadata. Press `Ctrl+F` to search. Save filter settings independently of the search text.
 - **Track notifications:** Track changes show a compact media-control notification window with circular artwork, title and artist, playback buttons, and a volume slider, with generated placeholder artwork when no cover is available.
+- **Performance:** Reduced Radio Browser painting and sorting overhead, cached theme and notification icons, precomputed spectrum band ranges, and optimized visualisation ring-buffer copies.
 - **Linux release package:** The Ubuntu 26.04 / Linux Mint 27 amd64 package includes the full Linux plugin set (including Radio Browser, Notifications, and Lyrics) and declares the runtime dependencies needed to launch and use it.
 
-The [v0.17.0n release](https://github.com/antoxa78/fooyin/releases/tag/v0.17.0n) provides the matching source and Debian package. See [CHANGELOG.md](CHANGELOG.md) for release notes.
+The [v0.17.0p release](https://github.com/antoxa78/fooyin/releases/tag/v0.17.0p) provides the matching source and Debian package. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 <table>
   <tr>

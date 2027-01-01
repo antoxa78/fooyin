@@ -354,6 +354,7 @@ void NotificationWindow::showNotification(const NotificationRequest& request)
     m_closeButton->show();
 
     m_playPauseActionId = QString::fromLatin1(PlayPauseActionId);
+    m_playPauseIconName.clear();
     m_canGoPrevious     = false;
     m_canPlayPause      = false;
     m_canGoNext         = false;
@@ -433,8 +434,14 @@ void NotificationWindow::paintEvent(QPaintEvent* /*event*/)
 
 void NotificationWindow::updatePlayState()
 {
-    const bool playing = m_player && m_player->playState() == Player::PlayState::Playing;
-    m_playPauseButton->setIcon(symbolIcon(playing ? Constants::Icons::Pause : Constants::Icons::Play));
+    const bool playing    = m_player && m_player->playState() == Player::PlayState::Playing;
+    const QString iconName = QString::fromLatin1(playing ? Constants::Icons::Pause : Constants::Icons::Play);
+    if(m_playPauseIconName == iconName) {
+        return;
+    }
+
+    m_playPauseIconName = iconName;
+    m_playPauseButton->setIcon(symbolIcon(iconName));
     m_playPauseButton->setToolTip(playing ? tr("Pause") : tr("Play"));
 }
 
@@ -472,6 +479,11 @@ void NotificationWindow::updateVolumeIcon(double volume)
         iconName = QString::fromLatin1(Constants::Icons::VolumeLow);
     }
 
+    if(m_volumeIconName == iconName) {
+        return;
+    }
+
+    m_volumeIconName = iconName;
     m_volumeIcon->setPixmap(symbolIcon(iconName).pixmap(16, 16));
 }
 

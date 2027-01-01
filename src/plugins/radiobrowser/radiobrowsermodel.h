@@ -32,6 +32,7 @@
 #include <optional>
 #include <set>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 class QMimeData;
@@ -118,15 +119,18 @@ private:
     void handleIconLoaded(const QString& favicon);
 
     RadioStationList m_stations;
-    RadioStationList m_savedStations;
+    std::unordered_set<QString> m_savedStationUuids;
+    std::unordered_set<QString> m_savedStationUrls;
     RadioStation m_currentStation;
     std::optional<BrushSource> m_playingBrush;
     RadioIconProvider* m_iconProvider;
     mutable QCache<QString, QIcon> m_placeholderIcons;
     mutable std::map<QString, QIcon> m_pinnedPlaceholderIcons;
     std::unordered_map<QObject*, std::set<QString>> m_visiblePlaceholderKeys;
+    std::set<QString> m_visiblePlaceholderKeysUnion;
     std::vector<int> m_iconColumnOrder;
     QSize m_iconSize;
+    QString m_iconBucketKey;
     int m_iconCaptionLineCount;
     int m_rowHeight;
     int m_sortColumn;

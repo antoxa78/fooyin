@@ -26,6 +26,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QFile>
+#include <QHash>
 #include <QIcon>
 #include <QObject>
 #include <QPainter>
@@ -48,6 +49,7 @@ struct IconThemeState
     QString primaryTheme;
     QString fallbackTheme;
     bool followPalette{false};
+    QHash<QString, QIcon> resourceIconCache;
 };
 
 struct ApplicationIconState
@@ -106,14 +108,19 @@ public:
         state.primaryTheme  = primaryTheme;
         state.fallbackTheme = fallbackTheme;
         state.followPalette = followPalette;
+        state.resourceIconCache.clear();
         return true;
     }
 
     [[nodiscard]] static QIcon icon(const QString& iconName)
     {
-        const auto [primaryTheme, fallbackTheme] = currentThemes();
+        auto& state = iconThemeState();
+        if(const auto it = state.resourceIconCache.constFind(iconName); it != state.resourceIconCache.cend()) {
+            return it.value();
+        }
 
-        if(const QIcon primaryIcon = iconFromResourceTheme(primaryTheme, iconName); !primaryIcon.isNull()) {
+        if(const QIcon primaryIcon = iconFromResourceTheme(state.primaryTheme, iconName); !primaryIcon.isNull()) {
+            state.resourceIconCache.insert(iconName, primaryIcon);
             return primaryIcon;
         }
 
@@ -121,7 +128,12 @@ public:
             return systemIcon;
         }
 
-        return iconFromResourceTheme(fallbackTheme, iconName);
+        if(const QIcon fallbackIcon = iconFromResourceTheme(state.fallbackTheme, iconName); !fallbackIcon.isNull()) {
+            state.resourceIconCache.insert(iconName, fallbackIcon);
+            return fallbackIcon;
+        }
+
+        return {};
     }
 
     [[nodiscard]] static QPixmap pixmap(const QString& iconName, const QSize& size)

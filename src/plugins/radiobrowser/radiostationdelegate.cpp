@@ -28,6 +28,7 @@
 #include <gui/widgets/widgetbackground.h>
 
 #include <QApplication>
+#include <QCache>
 #include <QDateTime>
 #include <QIcon>
 #include <QImage>
@@ -142,16 +143,28 @@ struct PixmapStats
 
 PixmapStats pixmapStats(const QPixmap& pixmap)
 {
+    static thread_local QCache<qint64, PixmapStats> statsCache{1024};
+
+    const qint64 cacheKey = pixmap.cacheKey();
+    if(const auto* cached = statsCache.object(cacheKey)) {
+        return *cached;
+    }
+
     PixmapStats stats;
 
-    const QImage image = pixmap.toImage();
+    QImage image = pixmap.toImage();
+    if(image.format() != QImage::Format_ARGB32 && image.format() != QImage::Format_ARGB32_Premultiplied) {
+        image = image.convertToFormat(QImage::Format_ARGB32);
+    }
+
     double luminance{0.0};
     int opaqueCount{0};
     int transparentCount{0};
 
     for(int y{0}; y < image.height(); ++y) {
+        const auto* line = reinterpret_cast<const QRgb*>(image.constScanLine(y));
         for(int x{0}; x < image.width(); ++x) {
-            const QRgb pixel = image.pixel(x, y);
+            const QRgb pixel = line[x];
             if(qAlpha(pixel) < 32) {
                 ++transparentCount;
                 continue;
@@ -165,6 +178,8 @@ PixmapStats pixmapStats(const QPixmap& pixmap)
     const int pixelCount   = image.width() * image.height();
     stats.opaqueLuminance  = opaqueCount > 0 ? luminance / opaqueCount : 0.5;
     stats.transparentRatio = pixelCount > 0 ? static_cast<double>(transparentCount) / pixelCount : 0.0;
+
+    statsCache.insert(cacheKey, new PixmapStats{stats});
     return stats;
 }
 
@@ -207,10 +222,13 @@ void drawIconInRect(QPainter* painter, const QStyleOptionViewItem& option, const
     }
 
     if(uniformSize) {
-        pixmap = pixmap.scaled(target.size() * dpr, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-        pixmap.setDevicePixelRatio(dpr);
+        const QSize scaledSize = target.size() * dpr;
+        if(pixmap.size() != scaledSize) {
+            pixmap = pixmap.scaled(scaledSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        }
 
         const auto stats = pixmapStats(pixmap);
+        pixmap.setDevicePixelRatio(dpr);
         if(stats.transparentRatio > 0.2) {
             painter->save();
             painter->setRenderHint(QPainter::Antialiasing);
@@ -317,7 +335,8 @@ void drawCaptionLines(QPainter* painter, const QStyleOptionViewItem& option, QRe
 
     const int titleHeight = QFontMetrics{titleFont}.height();
     const int lineHeight  = option.fontMetrics.height();
-    const int textHeight  = captionTextHeight(option, std::max(1, static_cast<int>(lines.size())));
+    const int lineCount   = std::max(1, static_cast<int>(lines.size()));
+    const int textHeight  = titleHeight + ((lineCount - 1) * (lineHeight + LineSpacing));
     int y                 = captions == ExpandedTreeView::CaptionDisplay::Right
                               ? rect.y() + std::max(0, (rect.height() - textHeight) / 2)
                               : rect.y();
@@ -611,8 +630,7 @@ QSize RadioStationDelegate::sizeHint(const QStyleOptionViewItem& option, const Q
     }
 
     const int captionLines
-        = std::max(static_cast<int>(index.data(RadioBrowserModel::IconCaptionLinesRole).toStringList().size()),
-                   index.data(RadioBrowserModel::IconCaptionLineCountRole).toInt());
+        = std::max(1, index.data(RadioBrowserModel::IconCaptionLineCountRole).toInt());
     QSize size = iconItemSize(option, iconView->captionDisplay(), captionLines, m_iconMargins);
     size.setWidth(std::max(size.width(), (2 * BadgeMinSize) + (3 * BadgeMargin)));
     return applyHeightOverride(size);

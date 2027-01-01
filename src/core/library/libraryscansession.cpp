@@ -39,6 +39,7 @@
 #include <QPointer>
 #include <QThreadPool>
 
+#include <algorithm>
 #include <deque>
 #include <future>
 #include <iterator>
@@ -74,14 +75,6 @@ bool anyTrackWasCoveredByDroppedDirectory(const Fooyin::TrackList& tracks, const
     });
 }
 
-std::set<QString> physicalPathsForTracks(const Fooyin::TrackList& tracks)
-{
-    std::set<QString> paths;
-    for(const auto& track : tracks) {
-        paths.emplace(Fooyin::normalisePath(track.filepath()));
-    }
-    return paths;
-}
 } // namespace
 
 namespace Fooyin {
@@ -414,6 +407,12 @@ bool LibraryScanSession::scanFiles(const TrackList& libraryTracks, const QList<Q
         }
     }
 
+    // Cue sheets take precedence over their backing files, even when files are explicitly listed in another order
+    std::stable_partition(paths.begin(), paths.end(), [](const QString& path) {
+        const QFileInfo info{path};
+        return !info.isDir() && info.suffix().compare(u"cue"_s, Qt::CaseInsensitive) == 0;
+    });
+
     m_phase = ScanProgress::Phase::Enumerating;
     m_state.setReportEnumeratingProgress(true);
     m_state.setProgressPhase(m_phase, 0);
@@ -672,31 +671,28 @@ bool LibraryScanSession::handleEnumeratedFile(const QFileInfo& info, const Enume
                     return true;
                 }
 
-                const auto coveredPaths = physicalPathsForTracks(cueTracks);
-                for(const auto& path : coveredPaths) {
-                    if(!m_externalCueCoveredPaths.emplace(path).second) {
+                std::set<QString> addedPaths;
+                for(const auto& track : cueTracks) {
+                    const QString path = normalisePath(track.filepath());
+                    if(addedPaths.contains(path)) {
                         continue;
                     }
+                    if(m_externalCueCoveredPaths.emplace(path).second) {
+                        addedPaths.emplace(path);
+                    }
+                }
 
-                    TrackList libraryTracks;
-                    if(const auto existing = m_state.trackPaths().find(path); existing != m_state.trackPaths().end()) {
-                        std::ranges::copy_if(existing->second, std::back_inserter(libraryTracks),
-                                             [](const Track& track) { return track.isInLibrary(); });
+                TrackList newCueTracks;
+                for(const auto& track : cueTracks) {
+                    if(addedPaths.contains(normalisePath(track.filepath()))) {
+                        newCueTracks.push_back(track);
                     }
-                    if(!libraryTracks.empty()) {
-                        m_fileScanResult->tracksScanned.insert(m_fileScanResult->tracksScanned.end(),
-                                                               libraryTracks.cbegin(), libraryTracks.cend());
-                        continue;
-                    }
+                }
 
-                    for(auto track : cueTracks) {
-                        if(normalisePath(track.filepath()) != path) {
-                            continue;
-                        }
-                        readFileProperties(track);
-                        track.generateHash();
-                        m_fileScanResult->tracksScanned.push_back(track);
-                    }
+                if(!newCueTracks.empty()) {
+                    newCueTracks = m_resolver->prepareExternalCueTracks(std::move(newCueTracks));
+                    m_fileScanResult->tracksScanned.insert(m_fileScanResult->tracksScanned.end(),
+                                                           newCueTracks.cbegin(), newCueTracks.cend());
                 }
             }
             else {

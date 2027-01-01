@@ -103,9 +103,18 @@ private:
     QTimer m_updateTimer;
     QElapsedTimer m_elapsedTimer;
 
+    struct SpectrumBandRange
+    {
+        size_t startBin{0};
+        size_t endBin{0};
+    };
+
     VisualisationSession::SpectrumWindow m_spectrumFrame;
     std::vector<float> m_spectrumLevels;
     std::vector<float> m_spectrumTargets;
+    std::vector<SpectrumBandRange> m_spectrumBandRanges;
+    int m_bandMapSampleRate{0};
+    int m_bandMapFftSize{0};
     std::array<float, 2> m_vuLevels{};
 };
 } // namespace Fooyin

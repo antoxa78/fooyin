@@ -535,6 +535,53 @@ TrackList LibraryTrackResolver::readEmbeddedPlaylistTracks(const Track& track)
     return {};
 }
 
+TrackList LibraryTrackResolver::prepareExternalCueTracks(TrackList tracks)
+{
+    std::set<QString> filesSeen;
+    std::unordered_map<QString, int> fileLibraryIds;
+
+    for(Track& track : tracks) {
+        if(!m_state->mayRun()) {
+            return {};
+        }
+
+        const QString filepath    = normalisePath(track.filepath());
+        const bool firstForFile   = filesSeen.emplace(filepath).second;
+        const auto trackPathsIter = m_state->trackPaths().find(filepath);
+
+        if(firstForFile && track.id() < 0 && trackPathsIter != m_state->trackPaths().end()) {
+            const auto standalone = std::ranges::find_if(trackPathsIter->second, [&track](const Track& existing) {
+                return existing.segmentType() == Track::SegmentType::None
+                    && existing.subsong() == track.subsong();
+            });
+            if(standalone != trackPathsIter->second.end()) {
+                applyExistingTrackIdentity(track, *standalone);
+                mergeReloadedTrack(track, *standalone, m_reloadOptions);
+                if(standalone->isInLibrary()) {
+                    fileLibraryIds.emplace(filepath, standalone->libraryId());
+                }
+            }
+        }
+
+        if(const auto libraryId = fileLibraryIds.find(filepath);
+           track.libraryId() < 0 && libraryId != fileLibraryIds.end()) {
+            track.setLibraryId(libraryId->second);
+        }
+        else if(track.libraryId() >= 0) {
+            fileLibraryIds.try_emplace(filepath, track.libraryId());
+        }
+
+        setTrackProps(track, filepath);
+
+        if(track.id() >= 0) {
+            m_writer->updateTrack(track);
+        }
+    }
+
+    m_flushWrites();
+    return tracks;
+}
+
 void LibraryTrackResolver::readCue(const QString& cue, const bool onlyModified)
 {
     readCue(QFileInfo{normalisePath(cue)}, onlyModified);

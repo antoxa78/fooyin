@@ -82,6 +82,7 @@ private:
     std::deque<IconRequest> m_queue;
     std::unordered_map<QNetworkReply*, IconRequest> m_replies;
     std::unordered_map<QObject*, std::set<QString>> m_visibleIconKeys;
+    std::set<QString> m_visibleIconKeysUnion;
     std::map<QString, QIcon> m_pinnedIcons;
 };
 } // namespace RadioBrowser

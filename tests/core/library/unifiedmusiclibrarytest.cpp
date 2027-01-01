@@ -3122,20 +3122,21 @@ TEST_P(CueLibraryScanTest, ExternalCueImportPreservesLibraryMembershipWithoutDup
     EXPECT_EQ(tracks.front().id(), original.id());
     EXPECT_EQ(tracks.front().libraryId(), libraryInfo.id);
     EXPECT_EQ(tracks.front().addedTime(), original.addedTime());
-    EXPECT_FALSE(tracks.front().hasCue());
-    EXPECT_EQ(tracks.front().offset(), 0);
+    EXPECT_TRUE(tracks.front().hasCue());
+    EXPECT_EQ(tracks.front().offset(), GetParam());
     EXPECT_EQ(tracks.front().playCount(), 5);
     EXPECT_FLOAT_EQ(tracks.front().rating(), 0.8F);
     EXPECT_TRUE(tracks.front().isLoved());
 
     DbQuery stored{DbConnectionProvider{context().dbPool}.db(),
-                   u"SELECT COUNT(*), SUM(LibraryID = :library) FROM Tracks WHERE FilePath = :path"_s};
+                   u"SELECT COUNT(*), SUM(LibraryID = :library), Offset FROM Tracks WHERE FilePath = :path"_s};
     stored.bindValue(u":library"_s, libraryInfo.id);
     stored.bindValue(u":path"_s, audioPath);
     ASSERT_TRUE(stored.exec());
     ASSERT_TRUE(stored.next());
     EXPECT_EQ(stored.value(0).toInt(), 1);
     EXPECT_EQ(stored.value(1).toInt(), 1);
+    EXPECT_EQ(stored.value(2).toInt(), GetParam());
 }
 
 TEST_P(CueLibraryScanTest, EnablingCueScanningReplacesTheStandaloneRecord)
@@ -3193,9 +3194,85 @@ TEST_P(CueLibraryScanTest, RepeatedExternalImportsReuseLibraryTracksWithOverlapp
         ASSERT_EQ(tracks.size(), 1);
         EXPECT_EQ(tracks.front().id(), original.id());
         EXPECT_EQ(tracks.front().libraryId(), libraryInfo.id);
-        EXPECT_FALSE(tracks.front().hasCue());
+        EXPECT_TRUE(tracks.front().hasCue());
+        EXPECT_EQ(tracks.front().offset(), GetParam());
         EXPECT_EQ(context().library.tracks().size(), 1);
     }
+}
+
+TEST_P(CueLibraryScanTest, ExplicitCueTakesPrecedenceOverBackingFileWithDifferentName)
+{
+    ASSERT_TRUE(QFile::remove(context().tempDir.filePath(u"album.cue"_s)));
+    const QString cuePath = context().tempDir.filePath(u"sheet.cue"_s);
+    const QString cue     = u"TITLE \"CUE Album\"\nFILE \"album.mp3\" MP3\n"
+                            "  TRACK 01 AUDIO\n    TITLE \"Cue One\"\n    INDEX 01 %1\n"_s.arg(
+                                GetParam() == 0 ? u"00:00:00"_s : u"00:02:00"_s);
+    writeFile(cuePath, cue.toUtf8());
+
+    QSignalSpy scannedSpy{&context().library, &MusicLibrary::tracksScanned};
+    waitForSuccessfulScan(
+        [&] {
+            return context().library.scanFiles(
+                {QUrl::fromLocalFile(audioPath), QUrl::fromLocalFile(cuePath)});
+        },
+        ScanRequest::Files);
+
+    ASSERT_EQ(scannedSpy.size(), 1);
+    const auto tracks = scannedSpy.front().at(1).value<TrackList>();
+    ASSERT_EQ(tracks.size(), 1);
+    EXPECT_EQ(tracks.front().id(), original.id());
+    EXPECT_EQ(tracks.front().libraryId(), libraryInfo.id);
+    EXPECT_TRUE(tracks.front().hasCue());
+    EXPECT_EQ(tracks.front().offset(), GetParam());
+    EXPECT_EQ(context().library.tracks().size(), 1);
+}
+
+TEST_P(CueLibraryScanTest, ExternalMultiTrackCueReplacesStandaloneRecord)
+{
+    const QString cuePath   = context().tempDir.filePath(u"album.cue"_s);
+    const QString indexOne  = GetParam() == 0 ? u"00:00:00"_s : u"00:02:00"_s;
+    const QString indexTwo  = GetParam() == 0 ? u"00:02:00"_s : u"00:04:00"_s;
+    const QString cueSheet
+        = u"TITLE \"CUE Album\"\nFILE \"album.mp3\" MP3\n"
+          "  TRACK 01 AUDIO\n    TITLE \"Cue One\"\n    INDEX 01 %1\n"
+          "  TRACK 02 AUDIO\n    TITLE \"Cue Two\"\n    INDEX 01 %2\n"_s.arg(indexOne, indexTwo);
+    writeFile(cuePath, cueSheet.toUtf8());
+
+    QSignalSpy scannedSpy{&context().library, &MusicLibrary::tracksScanned};
+    waitForSuccessfulScan([&] { return context().library.scanFiles({QUrl::fromLocalFile(cuePath)}); },
+                          ScanRequest::Files);
+
+    ASSERT_EQ(scannedSpy.size(), 1);
+    const auto tracks = scannedSpy.front().at(1).value<TrackList>();
+    ASSERT_EQ(tracks.size(), 2);
+
+    const auto cueOne = std::ranges::find(tracks, u"Cue One"_s, &Track::title);
+    const auto cueTwo = std::ranges::find(tracks, u"Cue Two"_s, &Track::title);
+    ASSERT_NE(cueOne, tracks.end());
+    ASSERT_NE(cueTwo, tracks.end());
+
+    EXPECT_EQ(cueOne->id(), original.id());
+    EXPECT_EQ(cueOne->libraryId(), libraryInfo.id);
+    EXPECT_EQ(cueOne->offset(), GetParam());
+    EXPECT_TRUE(cueOne->hasCue());
+    EXPECT_EQ(cueOne->playCount(), 5);
+    EXPECT_FLOAT_EQ(cueOne->rating(), 0.8F);
+    EXPECT_TRUE(cueOne->isLoved());
+
+    EXPECT_NE(cueTwo->id(), original.id());
+    EXPECT_EQ(cueTwo->libraryId(), libraryInfo.id);
+    EXPECT_EQ(cueTwo->offset(), GetParam() + 2000);
+    EXPECT_TRUE(cueTwo->hasCue());
+
+    DbQuery stored{DbConnectionProvider{context().dbPool}.db(),
+                   u"SELECT COUNT(*), SUM(LibraryID = :library) FROM Tracks WHERE FilePath = :path"_s};
+    stored.bindValue(u":library"_s, libraryInfo.id);
+    stored.bindValue(u":path"_s, audioPath);
+    ASSERT_TRUE(stored.exec());
+    ASSERT_TRUE(stored.next());
+    EXPECT_EQ(stored.value(0).toInt(), 2);
+    EXPECT_EQ(stored.value(1).toInt(), 2);
+    EXPECT_EQ(context().library.tracks().size(), 2);
 }
 
 INSTANTIATE_TEST_SUITE_P(CueOffsets, CueLibraryScanTest, ::testing::Values(0, 2000),
